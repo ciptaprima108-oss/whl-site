@@ -1,15 +1,15 @@
 {
- "versi": "1.0.2",
- "versionCode": 3,
+ "versi": "1.0.3",
+ "versionCode": 4,
  "minVersionCode": 1,
  "wajib": false,
  "webLive": false,
  "catatan": [
-  "WHL multi-site 1.0.2: menu per site diatur dari pusat (site MUARA TARA - BAYUNG: menu yang belum dipakai disembunyikan/dibekukan)",
-  "Ikon Mode Kios GASPOL di menu Lainnya sekarang bisa dibuka"
+  "WHL multi-site 1.0.3: site MURATARA - BAYUNG dapat menu DO Subcon dan Kas Jasa (admin & pimpinan)",
+  "Penulisan nama site jadi MURATARA - BAYUNG"
  ],
- "apk": "WHL-Site-v1.0.2.apk",
- "ukuran": 9552249,
- "sha256": "cde5c68af7ec74e28be5040a24734905103f19287d31fa8d6a054fdb5924987e",
- "dibuat": "2026-12-10 00:20"
+ "apk": "WHL-Site-v1.0.3.apk",
+ "ukuran": 9552978,
+ "sha256": "1fe49df61238dfc2c294046e524fa7971a3b34ed939ac930d413d305adbf4221",
+ "dibuat": "2026-12-10"
 }
