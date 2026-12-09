@@ -234,3 +234,19 @@ html:not(.kameraHidup) .jendelaKamera { background: #000; }
 #konfeti { position: fixed; inset: 0; z-index: 66; pointer-events: none; }
 @media (orientation: portrait) { .statGrid { grid-template-columns: repeat(2, 1fr); } .stat.km { grid-column: span 2; } .gridKat { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 700px) { .daftarCentang { grid-template-columns: 1fr; } .dua.bawah, .dua.sama { grid-template-columns: 1fr; } }
+/* foto3-mtb-10des: 3 foto per DO (PSU / ISP / SBL) + tabel hasil baca */
+.slot3 { display: grid; gap: 8px; }
+.slot3 button { display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; border-radius: 14px; border: 2px solid var(--garis); background: var(--panel); color: var(--teks); font: inherit; cursor: pointer; }
+.slot3 button.aktif { border-color: var(--biru); background: #0c2a44; }
+.slot3 button.ok { border-color: var(--hijau); }
+.slot3 button.antre { border-color: var(--kuning); }
+.slot3 .no { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; background: var(--panel2); }
+.slot3 button.ok .no { background: var(--hijau); color: #052e16; }
+.slot3 button.antre .no { background: var(--kuning); color: #3a3110; }
+.slot3 .tk { flex: 1; min-width: 0; } .slot3 .tk b { display: block; } .slot3 .tk small { color: var(--redup); }
+.slot3 img { flex: none; width: 54px; height: 54px; object-fit: cover; border-radius: 8px; background: #000; }
+.tabel3 { width: 100%; border-collapse: collapse; margin: 10px 0; }
+.tabel3 td { padding: 8px 6px; border-bottom: 1px solid var(--garis); vertical-align: middle; }
+.tabel3 td.lb { width: 42%; font-weight: 700; } .tabel3 td.lb small { display: block; font-weight: 600; color: var(--redup); }
+.tabel3 tr.ragu td { background: #3a3110; } .tabel3 tr.ragu .isian { border-color: var(--kuning); background: #2a1d05; }
+.tabel3 .isian { min-height: 52px; } .tabel3 .kapital { text-transform: uppercase; }
