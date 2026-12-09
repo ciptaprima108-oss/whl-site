@@ -1,4 +1,4 @@
-/* site.js — APK WHL MULTI-SITE (Tahap 1 site MUARA TARA - BAYUNG, Andro 9 Des 2026).
+/* site.js — APK WHL MULTI-SITE (Tahap 1 site MURATARA - BAYUNG, Andro 9 Des 2026).
  * Dimuat SESUDAH konfig.js + sites-bawaan.js, SEBELUM api.js/app.js.
  *  - Daftar site dibaca dari sites.json ONLINE (alamat tetap, repo Pages whl-site); simpanan HP dipakai saat offline;
  *    salinan bawaan APK (sites-bawaan.js) dipakai kalau belum pernah terbaca. Ganti server / tambah site = ubah sites.json saja.

@@ -1,8 +1,9 @@
 /* DIRAKIT OTOMATIS dari rilis/sites.json oleh alat/buat-sites-bawaan.mjs — jangan diedit tangan. */
 window.WHL_SITES_BAWAAN = {
  "format": 1,
- "diperbarui": "2026-12-09b",
+ "diperbarui": "2026-12-10",
  "catatan": "Daftar site APK WHL multi-site. Ganti alamat server / tambah site = ubah file ini di repo Pages whl-site, TANPA build ulang APK. Nilai berawalan ISI_ = belum diisi (site tidak dipakai untuk login).",
+ "catatan_menu": "Per site MENU = kartu tambahan khusus site itu: alamat = alamat dasar site (dasar: INPUTDO/DASH/ABSEN) + ?mode=<mode>, tampil untuk peran di daftar peran.",
  "catatan_atur": "Per site: SEMBUNYI = dihapus dari site itu, BEKU = dibekukan sementara (hapus id dari daftar = nyala lagi, tanpa build ulang). Dua-duanya tidak tampil. id: jalan, hazard, poin, kuis, kuesioner, nilai, app:<nama kartu Aplikasi>, kartu:<pos|ritase|gps|subcon|insiden|do|solar|input>.",
  "rilis": "https://ciptaprima108-oss.github.io/whl-site/rilis/",
  "sites": [
@@ -33,8 +34,8 @@ window.WHL_SITES_BAWAAN = {
   },
   {
    "kode": "MTB",
-   "nama": "SITE MUARA TARA - BAYUNG",
-   "label": "MUARA TARA - BAYUNG",
+   "nama": "SITE MURATARA - BAYUNG",
+   "label": "MURATARA - BAYUNG",
    "warna": "#00897B",
    "DASH": "https://script.google.com/macros/s/AKfycbyo-2xo1mEcOIJXlEt_AvTmJIJs8ibHMDPsIhHuKB66aCLJQlEmk60cL8V5v7K2GuNJ/exec",
    "ABSEN": "ISI_URL_ABSEN",
@@ -75,6 +76,34 @@ window.WHL_SITES_BAWAAN = {
     "kartu:do",
     "kartu:solar",
     "kartu:input"
+   ],
+   "MENU": [
+    {
+     "n": "DO Subcon",
+     "k": "DO sub con: 3 foto + baca otomatis",
+     "ikon": "truk",
+     "d": "do",
+     "dasar": "INPUTDO",
+     "mode": "dosubcon",
+     "peran": [
+      "admin",
+      "pimpinan"
+     ],
+     "kunci": "Login admin Input DO"
+    },
+    {
+     "n": "Kas Jasa",
+     "k": "Kas jasa WHL: deposit & pemakaian",
+     "ikon": "kotak",
+     "d": "do",
+     "dasar": "INPUTDO",
+     "mode": "kasjasa",
+     "peran": [
+      "admin",
+      "pimpinan"
+     ],
+     "kunci": "Login admin Input DO"
+    }
    ]
   }
  ]

@@ -278,6 +278,17 @@
     { n: 'Commissioning & Kimper', ic: '📝', d: 'insiden', k: 'Form vendor commissioning & kimper', u: SU('COMMISSIONING') },
     { n: 'Mode Kios GASPOL', ic: '📟', d: 'pos', k: 'Tablet pos: GASPOL layar penuh, terbuka otomatis', kios: 1 } /* whl-multisite-9des (indeks 12, indeks lama tidak bergeser) */
   ];
+  /* dosubcon-kasjasa-10des: menu tambahan KHUSUS site dari sites.json blok site "MENU" (MTB: DO Subcon, Kas Jasa).
+     Tiap item { n, k, ikon, d, dasar: 'INPUTDO'|'DASH'|'ABSEN', mode, peran: [...], kunci }. Alamat = alamat dasar site + '?mode=' (tidak ditulis tangan).
+     Site tanpa MENU (SERVO) = tidak ada yang ditambah. */
+  (function () {
+    var s = SITE && SITE.aktif && SITE.aktif(), L = s && Array.isArray(s.MENU) ? s.MENU : [];
+    L.forEach(function (m) {
+      if (!m || !m.n) return; var dasar = String(s[m.dasar || 'INPUTDO'] || ''); if (dasar.indexOf('http') !== 0 || dasar.indexOf('ISI_') >= 0) return;
+      var u = m.mode ? dasar + (dasar.indexOf('?') < 0 ? '?' : '&') + 'mode=' + encodeURIComponent(m.mode) : dasar;
+      APPS.push({ n: String(m.n), ic: m.ic || '', ik: m.ikon || '', ikn: m.ikon || '', d: m.d || 'do', k: String(m.k || ''), u: u, kunci: m.kunci || '', peran: Array.isArray(m.peran) ? m.peran : null, menuSite: 1 });
+    });
+  })();
   var INPUT = [
     /* menu-insiden-satu-1des (Fanza: 'hapus aja 1'): INPUT[0] Laporan Awal Kejadian tidak dipakai di INPUT_PERAN lagi (0 data dari menu ini; Laporan Awal tetap ada di dalam Analisa Insiden). Baris dibiarkan supaya nomor urut menu lain tidak bergeser. */
     { ic: '📣', n: 'Laporan Awal Kejadian', k: 'Analisa Insiden · pilih menu 📣 Laporan Awal', u: SU('INSIDEN') },
@@ -291,7 +302,7 @@
   ];
   var INPUT_PERAN = { pimpinan: [6, 5, 4, 1, 2, 3, 7], penuh: [4, 6, 5, 1, 2, 3, 7], pengawas: [6, 5, 7], mekanik: [5, 7], tyreman: [5, 7], karyawan: [7], hrd: [7] /* app-hrd-seperti-karyawan-27nov: seperti karyawan umum */, admin: [4, 7], adminhse: [1, 2, 3, 7], hse: [1, 6, 5, 7], logistik: [7], fuelman: [7], kreatif: [7], driver: [] };
   function alamat(a) { if (a.u && String(a.u).charAt(0) === "?") return ''; /* beku-mtb-9des: alamat dasar site kosong (mis. ABSEN MTB) + '?mode=..' = tidak ada */ return a.u || (a.id ? 'https://script.google.com/macros/s/' + a.id + '/exec' : ''); }
-  function appsSaya() { var A = (SESI && SESI.user.apps) || []; return APPS.filter(function (a) { return (a.kios ? !!K.GASPOL : !!alamat(a)) /* whl-multisite-9des: app yang tidak ada di site ini disembunyikan */ && !(SITE && SITE.mati && SITE.mati('app:' + a.n)) /* beku-mtb-9des: sites.json SEMBUNYI/BEKU */ && (A.indexOf('*') >= 0 || A.indexOf(a.d) >= 0 || (a.g && A.indexOf(a.g) >= 0)); }); }
+  function appsSaya() { var A = (SESI && SESI.user.apps) || []; return APPS.filter(function (a) { return (a.kios ? !!K.GASPOL : !!alamat(a)) /* whl-multisite-9des: app yang tidak ada di site ini disembunyikan */ && !(SITE && SITE.mati && SITE.mati('app:' + a.n)) /* beku-mtb-9des: sites.json SEMBUNYI/BEKU */ && (a.peran ? (A.indexOf('*') >= 0 || (!!SESI && a.peran.indexOf(SESI.user.peran) >= 0)) /* dosubcon-kasjasa-10des: menu site = per peran */ : (A.indexOf('*') >= 0 || A.indexOf(a.d) >= 0 || (a.g && A.indexOf(a.g) >= 0))); }); }
   function bolehUnit() { return !!SESI && ((SESI.user.rinci || []).indexOf('unit') >= 0 || SESI.user.admin || T.UNIT_PERAN.indexOf(SESI.user.peran) >= 0); }
   /* Buka sistem lain yang masih halaman web.
      APK: di WebView yang sama (tombol Back kembali). App web terpasang (iPhone/Android): keluar dari lingkup app -> HP membukanya di
