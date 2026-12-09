@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>GASPOL WHL · MUARA TARA - BAYUNG</title>
+<link rel="icon" href="img/ikon-gaspol.png">
+<link rel="stylesheet" href="gaya.css">
+</head>
+<body>
+<div id="app">
+  <div id="pitaLatihan" hidden>MODE LATIHAN — data contoh, TIDAK terkirim ke server</div>
+  <header id="atas">
+    <img src="img/ikon-gaspol.png" alt="" class="logo">
+    <div class="judulApp"><b>GASPOL WHL <span id="labelSite">MTB</span></b><small id="namaTablet">tablet belum terdaftar</small></div>
+    <div class="cip" id="cipSinyal"><i></i><span>Memeriksa…</span></div>
+    <div class="cip kuning" id="cipAntre" hidden>⏳ <span>0</span></div>
+    <div class="cip hijau" id="cipBaru" hidden>⬆ Versi baru</div>
+    <button class="ikonBtn" id="tSuara" aria-label="Suara">🔊</button>
+    <div class="jam"><b id="jam">--.--</b><small id="tanggal"></small></div>
+    <button class="ikonBtn" id="tSetelan" aria-label="Setelan">⚙</button>
+  </header>
+  <div id="langkah" class="stepper"><span></span><span></span><span></span><span></span><span></span><span></span><em id="langkahTeks">1 · Scan kartu</em></div>
+
+  <main id="isi">
+    <!-- DAFTAR TABLET (sekali) -->
+    <section class="layar" id="layDaftar" hidden>
+      <div class="kartuTengah">
+        <img src="img/ikon-gaspol.png" alt="" class="logoBesar">
+        <h1>Daftarkan tablet ini</h1>
+        <p class="redup" id="daftarKet">Sekali saja. Diisi Pak Fanza / Reza / Rike.</p>
+        <label class="lbl">Kode tablet</label>
+        <div class="pilihan" id="dKode"></div>
+        <label class="lbl" for="dNama">Nama / tempat tablet</label>
+        <input id="dNama" class="isian" maxlength="40" placeholder="mis. Tablet pos BSR" value="Tablet pos GASPOL">
+        <label class="lbl">Yang mendaftarkan</label>
+        <div class="pilihan" id="dPendaftar"></div>
+        <label class="lbl" for="dPin">PIN pendaftar (6 angka)</label>
+        <input id="dPin" class="isian pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="••••••">
+        <p class="galat" id="dGalat"></p>
+        <button class="btn hijau besar" id="tDaftar">Daftarkan tablet</button>
+      </div>
+    </section>
+
+    <!-- 1. LAYAR DEPAN: kamera live scan ID card -->
+    <section class="layar" id="layDepan" hidden>
+      <div class="depan">
+        <div class="jendelaKamera" id="kamDepan">
+          <div class="bingkai qr"><span></span><span></span><span></span><span></span></div>
+          <div class="kamPesan" id="depanPesan">Tunjukkan <b>QR kartu driver</b>-mu</div>
+        </div>
+        <div class="panelDepan">
+          <h1 class="sapa" id="depanSapa">Selamat datang!</h1>
+          <p class="redup">Tempel ID card ke kamera. Kartu terbaca otomatis.</p>
+          <div class="ketikId"><input id="idManual" class="isian kapital" list="dlIdManual" placeholder="atau ketik ID kartu / nama driver" autocomplete="off"><button class="btn biru" id="tMasuk">Masuk</button></div>
+          <datalist id="dlIdManual"></datalist>
+          <div class="langkahDepan">
+            <div class="langkah"><span>1</span> Scan ID card</div>
+            <div class="langkah"><span>2</span> Foto & isi data DO</div>
+            <div class="langkah"><span>3</span> P2H, minta uang jalan, tanda tangan</div>
+          </div>
+          <button class="btn hijau adaBaru" id="tAdaBaru" hidden>⬆ Pembaruan GASPOL tersedia<small id="adaBaruKet">ketuk untuk memasang</small></button>
+          <div class="tombolDepan">
+            <button class="btn abu" id="tSolarKantor">⛽ Solar Kantor<small>ambil solar saja</small></button>
+            <button class="btn abu" id="tSetorDo">📄 Setor DO<small>vendor / sub con</small></button>
+            <button class="btn abu" id="tBukuSjb">📚 SUB SIB / B. Solar<small>khusus SUB</small></button>
+            <button class="btn abu" id="tFotoKartu" hidden>📷 Foto kartu<small>kamera tidak bisa</small></button>
+            <button class="btn abu kecil" id="tSenterDepan">🔦 Senter</button>
+          </div>
+          <input type="file" id="fileKartu" accept="image/*" capture="environment" hidden>
+          <p class="galat besar" id="depanGalat"></p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. KARTU DRIVER -->
+    <section class="layar" id="layKartu" hidden>
+      <div class="kartuDriver">
+        <div class="kdKepala">
+          <div class="foto" id="kdFoto"></div>
+          <div class="kdNama"><div class="redup" id="kdSapa"></div><h1 id="kdDriver">-</h1><div class="redup" id="kdSub"></div><div id="kdPangkat"></div></div>
+        </div>
+        <div class="statGrid">
+          <div class="stat km"><div class="cincin" id="kdRing"><b id="kdKm">0</b><small>km</small></div><span>KM bulan ini</span></div>
+          <div class="stat"><b id="kdTon">0</b><span>Tonase bulan ini</span></div>
+          <div class="stat"><b id="kdKasbon">Rp 0</b><span>Kasbon</span></div>
+          <div class="stat"><b id="kdSaldo">-</b><span>Saldo retur</span></div>
+          <div class="stat"><b id="kdRank">-</b><span>Peringkat</span></div>
+        </div>
+        <div class="ruteBaris" id="kdRute"></div>
+        <div class="lencana" id="kdLencana"></div>
+        <div class="banner" id="kdServis" hidden></div>
+        <div class="banner merah" id="kdPerbaikan" hidden></div>
+        <div class="banner biru" id="kdSerap" hidden></div>
+        <div id="kdDoWrap">
+          <h2 class="subjudul">DO belum lapor</h2>
+          <div class="banner" id="kdFotoStatus" hidden></div>
+          <div id="kdDo" class="daftarDo"></div>
+        </div>
+        <div class="aksiKartu">
+          <button class="btn oranye" id="tSerap" hidden>🔄 Serap / bawa unit lain</button>
+          <button class="btn abu" id="tSolarDriver" hidden>⛽ Ambil voucher solar saja (tanpa uang jalan)</button>
+          <button class="btn abu" id="tCetakUlang">🖨️ Cetak ulang kwitansi / voucher hari ini</button>
+        </div>
+        <div class="dua bawah">
+          <button class="btn abu" id="tTutupKartu">⟵ Selesai</button>
+          <button class="btn hijau besar" id="tLanjut">Lanjut ⟶</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. HARI INI MAU APA -->
+    <section class="layar" id="layPilih" hidden>
+      <div class="kartuTengah lebar">
+        <h1 id="plJudul">Hari ini mau apa?</h1>
+        <div class="dua sama">
+          <button class="aksi hijau raksasa" id="tPilihJalan"><b>🚚</b>JALAN<small>P2H lalu minta uang jalan</small></button>
+          <button class="aksi oranye raksasa" id="tPilihPerbaikan"><b>🔧</b>PERBAIKAN<small>service / greasing / rusak</small></button>
+        </div>
+        <button class="btn abu" data-kembali="kartu">⟵ Kembali</button>
+      </div>
+    </section>
+
+    <!-- 4. P2H MANDIRI -> REQUEST UANG JALAN -->
+    <section class="layar" id="layRequest" hidden>
+      <div class="formulir">
+        <div class="kepalaForm"><button class="btn abu kecil" data-kembali="pilih">← Kembali</button><h1 id="rqJudul">P2H mandiri</h1></div>
+        <p class="redup">Unit <b id="rqUnit">-</b> · ketuk <b>TIDAK</b> kalau ada yang tidak baik.</p>
+        <div class="gridP2h" id="rqP2h"></div>
+        <label class="lbl" for="rqCatatan">Catatan P2H (boleh kosong)</label>
+        <textarea id="rqCatatan" class="isian kapital" rows="2" maxlength="300"></textarea>
+        <p class="galat" id="rqGalat"></p>
+        <button class="btn hijau besar" id="tKirimRequest">Layak jalan → Request Uang Jalan</button>
+      </div>
+    </section>
+
+    <!-- 4b. REQUEST PERBAIKAN -->
+    <section class="layar" id="layPerbaikan" hidden>
+      <div class="formulir">
+        <div class="kepalaForm"><button class="btn abu kecil" data-kembali="pilih">← Kembali</button><h1>Request perbaikan · <span id="prbUnit"></span></h1></div>
+        <div class="gridKat" id="prbKat"></div>
+        <div class="daftarCentang" id="prbItem"></div>
+        <label class="lbl" for="prbCatatan">Keterangan</label>
+        <textarea id="prbCatatan" class="isian kapital" rows="2" maxlength="300"></textarea>
+        <p class="galat" id="prbGalat"></p>
+        <button class="btn oranye besar" id="tKirimPerbaikan">Kirim ke Pos Kontrol</button>
+      </div>
+    </section>
+
+    <!-- 5. MENUNGGU ADMIN -->
+    <section class="layar" id="layTunggu" hidden>
+      <div class="kartuTengah">
+        <div class="putar" id="tgIkon"></div>
+        <h1 id="tgJudul">Menunggu admin…</h1>
+        <p class="redup besar" id="tgKet">Request sudah masuk antrean admin. Layar ini berubah sendiri begitu disetujui.</p>
+        <div class="nomorReq"><span id="tgId"></span> <span class="antre" id="tgAntre"></span></div>
+        <button class="btn merah" id="tBatalReq">Batalkan request</button>
+      </div>
+    </section>
+
+    <!-- 5b. DISETUJUI -->
+    <section class="layar" id="layRincian" hidden>
+      <div class="kartuTengah lebar">
+        <div class="cekBesar">✓</div>
+        <h1>Disetujui admin</h1>
+        <div class="rincian" id="rnIsi"></div>
+        <div class="banner biru" id="rnCatatan" hidden></div>
+        <div class="dua">
+          <button class="btn merah" id="tTolak">✋ Tolak</button>
+          <button class="btn hijau besar" id="tKeTtd">✍️ Setuju & tanda tangan</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TANDA TANGAN -->
+    <section class="layar" id="layTtd" hidden>
+      <div class="ttdWrap">
+        <div class="kepalaForm"><button class="btn abu kecil" data-kembali="rincian">← Kembali</button><h1 id="ttdJudul">Tanda tangan di kotak putih</h1></div>
+        <canvas id="ttdKanvas" class="kanvasTtd"></canvas>
+        <div class="dua">
+          <button class="btn abu" id="tTtdHapus">Ulangi</button>
+          <button class="btn hijau besar" id="tTtdKirim" disabled>Setuju & tanda tangan</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOTO DO + BACA DO LIVE -->
+    <section class="layar" id="layFoto" hidden>
+      <div class="foto2">
+        <div class="jendelaKamera penuh" id="kamFoto">
+          <div class="bingkai do"><span></span><span></span><span></span><span></span></div>
+          <img id="fotoHasil" alt="" hidden>
+        </div>
+        <div class="panelFoto">
+          <div class="kepalaForm"><button class="btn abu kecil" id="tFotoBatal">✕ Tutup</button><h1 id="fotoJudul">Foto DO</h1></div>
+          <div class="banner merah" id="fotoUnitBeda" hidden></div>
+          <p class="statusBaca" id="fotoStatus">Menyalakan kamera…</p>
+          <div class="hasilBaca" id="fotoBaca" hidden></div>
+          <div class="tombolFoto">
+            <button class="btn hijau besar" id="tJepret">📷 JEPRET</button>
+            <button class="btn abu" id="tUlangFoto" hidden>↺ Ulang</button>
+            <button class="btn hijau" id="tKirimFoto" hidden>Kirim sekarang</button>
+            <button class="btn abu kecil" id="tSenterFoto">🔦 Senter</button>
+            <button class="btn abu kecil" id="tFotoLama" hidden>Pakai Foto DO lama (AI)</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ISIAN DATA DO -->
+    <section class="layar" id="layIsian" hidden>
+      <div class="formulir">
+        <div class="kepalaForm"><button class="btn abu kecil" id="tIsianNanti">Nanti</button><h1 id="isJudul">✍️ Isi data DO</h1></div>
+        <p class="redup" id="isKet">Lihat kertas DO, ketik yang diminta.</p>
+        <div class="banner" id="isOcr" hidden>📖 No. SJB &amp; berat dibaca dari <u>tulisan</u> di bawah barcode — <b>cocokkan angka per angka</b> dengan kertas sebelum simpan</div>
+        <div class="gridIsian" id="isKolom"></div>
+        <p class="galat" id="isGalat"></p>
+        <button class="btn hijau besar" id="tKirimIsian">✅ Simpan data DO</button>
+      </div>
+    </section>
+
+    <!-- SOLAR SAJA (driver) / SOLAR KANTOR -->
+    <section class="layar" id="laySolar" hidden>
+      <div class="formulir">
+        <div class="kepalaForm"><button class="btn abu kecil" id="tSolarKembali">Batal</button><h1 id="slJudul">⛽ Solar saja</h1></div>
+        <p class="redup" id="slSub"></p>
+        <div id="slKantor" hidden>
+          <label class="lbl">Untuk</label>
+          <div class="pilihan" id="slJenis"></div>
+          <div id="slUnitPilih"><label class="lbl" for="slUntuk">No lambung unit</label><input id="slUntuk" class="isian kapital" inputmode="numeric" placeholder="ketik angkanya, lalu KETUK unitnya" autocomplete="off"><div class="daftarPilih tombolUnit" id="slUntukList"></div></div>
+          <div id="slMesinPilih" hidden><label class="lbl">Mesin / keperluan</label><div class="daftarPilih" id="slMesinList"></div><input id="slLain" class="isian kapital" maxlength="60" placeholder="tulis mesin / keperluan" hidden></div>
+          <label class="lbl" for="slNama">Nama pengawas / mekanik</label>
+          <input id="slNama" class="isian kapital" placeholder="ketik sebagian nama, lalu KETUK namanya" autocomplete="off">
+          <div class="daftarPilih" id="slNamaList"></div>
+        </div>
+        <div id="slUnitWrap"><label class="lbl">No lambung unit</label><div class="nilaiBesar" id="slUnit">-</div></div>
+        <label class="lbl" for="slLiter">Jumlah solar (liter)</label>
+        <input id="slLiter" class="isian angkaBesar" inputmode="decimal" maxlength="7" placeholder="0">
+        <div class="pilihan cepat" id="slLiterCepat"><button data-l="20">20</button><button data-l="40">40</button><button data-l="60">60</button><button data-l="80">80</button><button data-l="100">100</button></div>
+        <div class="infoLiter" id="slLiterInfo"></div>
+        <label class="lbl" for="slKet">Keterangan</label>
+        <input id="slKet" class="isian kapital" maxlength="120">
+        <label class="lbl">Tanda tangan</label>
+        <canvas id="slTtd" class="kanvasTtd kecil"></canvas>
+        <div class="dua"><button class="btn abu kecil" id="tSlHapus">↺ Ulangi tanda tangan</button><span></span></div>
+        <p class="galat" id="slGalat"></p>
+        <button class="btn hijau besar" id="tKirimSolar">⛽ Kirim ke admin</button>
+      </div>
+    </section>
+
+    <!-- 6. SELESAI -->
+    <section class="layar" id="laySelesai" hidden>
+      <div class="kartuTengah">
+        <div class="cekBesar" id="slsIkon">✓</div>
+        <h1 id="slsJudul">Terkirim</h1>
+        <p class="redup besar" id="slsKet"></p>
+        <button class="btn hijau besar" id="tCetak" hidden>🖨️ Cetak kwitansi sendiri (printer 80 mm)</button>
+        <button class="btn abu" id="tSlsOk">Selesai <span id="slsHitung"></span></button>
+      </div>
+    </section>
+
+    <!-- SETELAN (PIN admin) -->
+    <section class="layar" id="laySetelan" hidden>
+      <div class="formulir lebar">
+        <div class="kepalaForm"><button class="btn abu kecil" id="tSetelanTutup">← Tutup setelan</button><h1>Setelan tablet</h1></div>
+        <div class="gridSetelan">
+          <div class="kotak"><h3>Tablet ini</h3><table class="tbl" id="stInfo"></table></div>
+          <div class="kotak"><h3>Server</h3><div class="pilihan" id="stServer"></div><p class="redup kecil">Latihan = data contoh di tablet, tidak terkirim. Ganti server = daftar ulang di server itu.</p></div>
+          <div class="kotak"><h3>Mode kios</h3><p class="redup kecil">Kunci layar = tablet tidak bisa keluar dari GASPOL (Android meminta konfirmasi "sematkan aplikasi").</p><div class="dua"><button class="btn abu" id="tKiosNyala">🔒 Kunci layar</button><button class="btn abu" id="tKiosMati">🔓 Lepas</button></div></div>
+          <div class="kotak"><h3>Pembaruan app</h3><p id="stVersi" class="kecil"></p><div class="dua"><button class="btn abu" id="tCekVersi">Cek sekarang</button><button class="btn hijau" id="tUnduhVersi" hidden>Unduh & pasang</button></div></div>
+          <div class="kotak"><h3>Antrean kirim</h3><p id="stAntre" class="kecil"></p><div id="stAntreDaftar"></div><button class="btn abu" id="tKirimAntre">Kirim sekarang</button></div>
+          <div class="kotak"><h3>Tablet GASPOL terdaftar</h3><div id="stTablet" class="kecil"></div></div>
+          <div class="kotak"><h3>Lainnya</h3>
+            <button class="btn abu" id="tBukaLama">Buka GASPOL lama (Chrome)</button>
+            <button class="btn merah" id="tCabut">Cabut tablet ini</button>
+            <button class="btn merah" id="tKeluarApp">Keluar dari app</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- UPDATE WAJIB / APP MATI / DICABUT -->
+    <section class="layar" id="layWajib" hidden>
+      <div class="kartuTengah">
+        <img src="img/ikon-gaspol.png" alt="" class="logoBesar">
+        <h1 id="wjJudul">Update GASPOL wajib</h1>
+        <p class="redup besar" id="wjKet">Versi app di tablet ini sudah lama. Perbarui dulu supaya data tidak salah.</p>
+        <ul id="wjCatatan" class="catatan"></ul>
+        <div class="progres" id="wjProgres" hidden><i></i></div>
+        <p class="galat" id="wjGalat"></p>
+        <button class="btn hijau besar" id="tPerbarui">⬇️ Perbarui sekarang</button>
+        <button class="btn abu" id="tNanti" hidden>Nanti saja</button>
+      </div>
+    </section>
+    <section class="layar" id="layMati" hidden>
+      <div class="kartuTengah">
+        <div class="cekBesar kuning">!</div>
+        <h1>App GASPOL sedang dimatikan</h1>
+        <p class="redup besar" id="mtKet"></p>
+        <button class="btn hijau besar" id="tBukaLama2">Buka GASPOL lama</button>
+        <button class="btn abu" id="tCobaLagiMati">Coba lagi</button>
+      </div>
+    </section>
+    <section class="layar" id="layDicabut" hidden>
+      <div class="kartuTengah">
+        <div class="cekBesar merah">✕</div>
+        <h1>Tablet ini dicabut</h1>
+        <p class="redup besar">Minta Pak Fanza / Reza / Rike mendaftarkan ulang tablet ini.</p>
+        <button class="btn hijau besar" id="tDaftarUlang">Daftar ulang</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="tirai" hidden><div class="modal" role="dialog" aria-modal="true"><div class="mIkon" id="mIkon" hidden></div><h2 id="mJudul"></h2><div id="mIsi"></div><div class="mTombol" id="mTombol"></div></div></div>
+<div id="pop" hidden><div class="popKartu" id="popKartu"><div class="popIk" id="popIk"></div><div class="popJd" id="popJd"></div><div class="popSb" id="popSb"></div><div class="popKet" id="popKet"></div></div></div>
+<canvas id="konfeti" hidden></canvas>
+<div id="muat" hidden><div class="putar"></div><p id="muatTeks">Memuat…</p></div>
+<div id="toast" hidden></div>
+
+<script src="js/konfig.js"></script>
+<script src="js/jembatan.js"></script>
+<script src="js/tiruan.js"></script>
+<script src="js/api.js"></script>
+<script src="js/antrean.js"></script>
+<script src="js/baca-do.js"></script>
+<script src="js/ttd.js"></script>
+<script src="js/cetak.js"></script>
+<script src="js/pembaruan.js"></script>
+<script src="js/fitur-web.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
