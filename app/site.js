@@ -59,9 +59,10 @@
     return fetch(URL_SITES + '?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (d) {
       var x = rapikan(d); if (!x) return false;
       tulis(KD, JSON.stringify(d)); tulis(KD + 'T', String(Date.now()));
-      var lama = AKTIF ? JSON.stringify([AKTIF.DASH, AKTIF.ABSEN, AKTIF.INPUTDO, AKTIF.GASPOL]) : '';
+      var lama = AKTIF ? JSON.stringify([AKTIF.DASH, AKTIF.ABSEN, AKTIF.INPUTDO, AKTIF.GASPOL]) : '', lamaAtur = AKTIF ? JSON.stringify([AKTIF.SEMBUNYI || [], AKTIF.BEKU || [], AKTIF.APP || {}]) : '';
       DAFTAR = x; var baru = AKTIF ? cari(AKTIF.kode) : null;
-      if (baru) { AKTIF = baru; if (JSON.stringify([baru.DASH, baru.ABSEN, baru.INPUTDO, baru.GASPOL]) !== lama) terapkan(baru); }
+      if (baru) { AKTIF = baru; if (JSON.stringify([baru.DASH, baru.ABSEN, baru.INPUTDO, baru.GASPOL]) !== lama) terapkan(baru);
+        if (JSON.stringify([baru.SEMBUNYI || [], baru.BEKU || [], baru.APP || {}]) !== lamaAtur) { try { window.dispatchEvent(new Event('whlSiteAturBerubah')); } catch (e) { /* */ } } } /* beku-mtb-9des: atur menu baru -> muat ulang sekali */
       return true;
     }).catch(function () { return false; });
   }
@@ -186,6 +187,10 @@
     multi: function () { return siapLogin().length > 0; },
     semua: semua, cari: cari, aktif: function () { return AKTIF; }, siapLogin: siapLogin, saya: saya, pakai: pakai, segarkan: segarkan,
     fitur: function (k) { var f = AKTIF && AKTIF.FITUR; return !f || f[k] !== false; },
+    /* beku-mtb-9des: sites.json per site "SEMBUNYI" (dihapus dari site itu) & "BEKU" (dibekukan sementara; hapus dari daftar = nyala lagi).
+       Dua-duanya membuat menu/kartu/banner TIDAK tampil. id: jalan, hazard, poin, kuis, kuesioner, nilai, app:<nama kartu Aplikasi>, kartu:<topik Beranda> */
+    mati: function (id) { if (!AKTIF || !id) return false; var L = [].concat(Array.isArray(AKTIF.SEMBUNYI) ? AKTIF.SEMBUNYI : [], Array.isArray(AKTIF.BEKU) ? AKTIF.BEKU : []); return L.indexOf(String(id)) >= 0; },
+    beku: function (id) { return !!(AKTIF && Array.isArray(AKTIF.BEKU) && AKTIF.BEKU.indexOf(String(id)) >= 0); },
     app: function (k) { var a = AKTIF && AKTIF.APP; return a && sah(a[k]) ? a[k] : ''; },
     cekKartu: cekKartu, masuk: masuk, absenLogin: absenLogin, pilih: pilih,
     sesiSemua: sesiSemua, simpanSesiSite: simpanSesiSite, perbaruiSesiAktif: perbaruiSesiAktif, lupakanSesi: lupakanSesi,

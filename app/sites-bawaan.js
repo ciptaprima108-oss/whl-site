@@ -1,8 +1,9 @@
 /* DIRAKIT OTOMATIS dari rilis/sites.json oleh alat/buat-sites-bawaan.mjs — jangan diedit tangan. */
 window.WHL_SITES_BAWAAN = {
  "format": 1,
- "diperbarui": "2026-12-09",
+ "diperbarui": "2026-12-09b",
  "catatan": "Daftar site APK WHL multi-site. Ganti alamat server / tambah site = ubah file ini di repo Pages whl-site, TANPA build ulang APK. Nilai berawalan ISI_ = belum diisi (site tidak dipakai untuk login).",
+ "catatan_atur": "Per site: SEMBUNYI = dihapus dari site itu, BEKU = dibekukan sementara (hapus id dari daftar = nyala lagi, tanpa build ulang). Dua-duanya tidak tampil. id: jalan, hazard, poin, kuis, kuesioner, nilai, app:<nama kartu Aplikasi>, kartu:<pos|ritase|gps|subcon|insiden|do|solar|input>.",
  "rilis": "https://ciptaprima108-oss.github.io/whl-site/rilis/",
  "sites": [
   {
@@ -38,7 +39,7 @@ window.WHL_SITES_BAWAAN = {
    "DASH": "https://script.google.com/macros/s/AKfycbyo-2xo1mEcOIJXlEt_AvTmJIJs8ibHMDPsIhHuKB66aCLJQlEmk60cL8V5v7K2GuNJ/exec",
    "ABSEN": "ISI_URL_ABSEN",
    "INPUTDO": "https://script.google.com/macros/s/AKfycbz7cl-4VKGCOem93XC0Ta7mdcsKMX-o96uLJs97O882BaDY2XTb9gjhzsxkfnXAzWNK/exec",
-   "GASPOL": "ISI_URL_GASPOL",
+   "GASPOL": "https://ciptaprima108-oss.github.io/whl-site/gaspol-mtb/index.html?inputdo=https%3A%2F%2Fscript.google.com%2Fmacros%2Fs%2FAKfycbz7cl-4VKGCOem93XC0Ta7mdcsKMX-o96uLJs97O882BaDY2XTb9gjhzsxkfnXAzWNK%2Fexec&pages=https%3A%2F%2Fciptaprima108-oss.github.io%2Fwhl-site%2Fgaspol-mtb%2F",
    "RILIS": "https://ciptaprima108-oss.github.io/whl-site/rilis/",
    "FITUR": {
     "GPS": false,
@@ -53,7 +54,28 @@ window.WHL_SITES_BAWAAN = {
     "CEKLIS": "https://script.google.com/macros/s/AKfycbz3QH1y6Q8uTv90BFXzP3JlFg2Nc71FN0c0ZFOyljqwiYRzEfntckoOWkZK95z3JCfp/exec",
     "COMMISSIONING": "ISI_URL_COMMISSIONING",
     "SCANABSEN": ""
-   }
+   },
+   "SEMBUNYI": [
+    "app:Generator Laporan",
+    "app:Analisa Insiden WHL",
+    "app:Absensi WHL",
+    "app:Commissioning & Kimper",
+    "app:Stok Solar WHL",
+    "kartu:gps",
+    "kartu:insiden",
+    "kartu:ritase"
+   ],
+   "BEKU": [
+    "jalan",
+    "hazard",
+    "poin",
+    "kuis",
+    "kuesioner",
+    "nilai",
+    "kartu:do",
+    "kartu:solar",
+    "kartu:input"
+   ]
   }
  ]
 };

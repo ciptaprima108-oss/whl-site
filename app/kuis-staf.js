@@ -189,6 +189,7 @@
   }
   function periksaPra() {
     if (document.hidden) return;
+    if (window.WHL_SITE && window.WHL_SITE.mati && window.WHL_SITE.mati('kuis')) return; /* beku-mtb-9des: kuis dibekukan di site ini */
     var S = sesi(); if (!S || !S.user) return;
     var d = KG() && KG().data(), r = d && d.kuis; if (!r || r.terbuka || !r.berikut || !r.berikut.mulai) return;
     var sisa = msWib(r.berikut.mulai) - kini(); if (sisa <= 0 || sisa > PRA_MENIT * 60000) return;
