@@ -1,7 +1,8 @@
 {
   "format": 1,
-  "diperbarui": "2026-12-09",
+  "diperbarui": "2026-12-09b",
   "catatan": "Daftar site APK WHL multi-site. Ganti alamat server / tambah site = ubah file ini di repo Pages whl-site, TANPA build ulang APK. Nilai berawalan ISI_ = belum diisi (site tidak dipakai untuk login).",
+  "catatan_atur": "Per site: SEMBUNYI = dihapus dari site itu, BEKU = dibekukan sementara (hapus id dari daftar = nyala lagi, tanpa build ulang). Dua-duanya tidak tampil. id: jalan, hazard, poin, kuis, kuesioner, nilai, app:<nama kartu Aplikasi>, kartu:<pos|ritase|gps|subcon|insiden|do|solar|input>.",
   "rilis": "https://ciptaprima108-oss.github.io/whl-site/rilis/",
   "sites": [
     {
@@ -44,7 +45,9 @@
         "CEKLIS": "https://script.google.com/macros/s/AKfycbz3QH1y6Q8uTv90BFXzP3JlFg2Nc71FN0c0ZFOyljqwiYRzEfntckoOWkZK95z3JCfp/exec",
         "COMMISSIONING": "ISI_URL_COMMISSIONING",
         "SCANABSEN": ""
-      }
+      },
+      "SEMBUNYI": ["app:Generator Laporan", "app:Analisa Insiden WHL", "app:Absensi WHL", "app:Commissioning & Kimper", "app:Stok Solar WHL", "kartu:gps", "kartu:insiden", "kartu:ritase"],
+      "BEKU": ["jalan", "hazard", "poin", "kuis", "kuesioner", "nilai", "kartu:do", "kartu:solar", "kartu:input"]
     }
   ]
 }
