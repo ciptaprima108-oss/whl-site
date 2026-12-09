@@ -29,7 +29,7 @@
     BAN: { jenis: 'GANTI BAN', label: 'Ban / Tyre', kelompok: 'Tyreman', nama: [], teks: 'Petugas Ban / Tyre: Tyreman' } };
   function jawab(o) { o.waktuServer = Date.now(); return o; }
   function gagal(kode, pesan, tambah) { var o = { ok: false, kode: kode, pesan: pesan }; Object.keys(tambah || {}).forEach(function (k) { o[k] = tambah[k]; }); return jawab(o); }
-  function kat(fn) { return { gaspolFotoDo: 'TULIS', kiosDoIsian: 'TULIS', kiosLaporDo: 'TULIS', kiosBatalLaporDo: 'TULIS', kiosRequest: 'UANG', kiosSolarKantor: 'UANG', kiosTtd: 'UANG', kiosTolakDriver: 'UANG', kiosBatal: 'UANG' }[fn] || 'BACA'; }
+  function kat(fn) { return { gaspolFotoDo: 'TULIS', gaspolFotoDo3: 'TULIS', gaspolDoMtbIsi: 'TULIS', kiosDoIsian: 'TULIS', kiosLaporDo: 'TULIS', kiosBatalLaporDo: 'TULIS', kiosRequest: 'UANG', kiosSolarKantor: 'UANG', kiosTtd: 'UANG', kiosTolakDriver: 'UANG', kiosBatal: 'UANG' }[fn] || 'BACA'; }
   function cariKartu(isi) { var m = String(isi || '').match(/WHL-D-\d+/i), id = m ? m[0].toUpperCase() : ''; if (KARTU[id]) return KARTU[id]; var n = String(isi || '').trim().toUpperCase(); return Object.keys(KARTU).map(function (k) { return KARTU[k]; }).filter(function (k) { return k.driver === n; })[0] || null; }
   function wajibDo(d) { var w = d.wajibDasar.slice(), f = T.foto[d.id]; if (f && !f.terbaca) w.push('sjb', 'tonBongkar'); return w; }
   function terbuka(k) { return (DO_AWAL[k.kartu] || []).filter(function (d) { return !T.lapor[d.id]; }).map(function (d) { var f = T.foto[d.id]; return { id: d.id, tglAmbil: d.tglAmbil, rute: d.rute, lambung: d.lambung, foto: f ? f.url : '', thumb: '', barcode: f ? f.barcode.join(' ; ') : '', wajib: f ? wajibDo(d) : d.wajibDasar.slice(), isian: T.isian[d.id] || {} }; }); }
@@ -66,6 +66,19 @@
       T.foto[d.id] = { url: 'https:/' + '/drive.google.com/file/d/TIRUAN_' + d.id, barcode: p.barcode || [], terbaca: kode.length > 0 };
       return { ok: true, idTrip: d.id, url: T.foto[d.id].url, thumb: '', barcode: (p.barcode || []).join(' ; '), wajib: wajibDo(d), isian: T.isian[d.id] || {} };
     },
+    /* foto3-mtb-10des: 3 foto per DO (latihan) */
+    gaspolFotoDo3: function (a) {
+      var p = a[0] || {}, d = (DO_AWAL[p.kartu] || []).filter(function (x) { return x.id === p.idTrip; })[0];
+      if (!KARTU[p.kartu] || !d) return { error: 'Kartu / nomor DO tidak terbawa. Tutup layar foto lalu ulangi.' };
+      if (!/^(PSU|ISP|SBL)$/.test(p.jenis || '')) return { error: 'Jenis kertas harus PSU / ISP / SBL.' };
+      var s = T.slot3 = T.slot3 || {}; s[d.id] = s[d.id] || {}; s[d.id][p.jenis] = true;
+      if (p.jenis === 'SBL') T.foto[d.id] = { url: 'https:/' + '/drive.google.com/file/d/TIRUAN_SBL_' + d.id, barcode: [], terbaca: true };
+      return { ok: true, idDo: 'DO-TIRUAN-' + d.id, slot: { PSU: !!s[d.id].PSU, ISP: !!s[d.id].ISP, SBL: !!s[d.id].SBL } };
+    },
+    gaspolDoMtbKonteks: function () { return { unit: [{ lambung: '0537', per: 'CPS', driver: 'BUDI SANTOSO', nopol: 'BG 8001 XY', aktif: true }], hariIni: new Date().toISOString().slice(0, 10) }; },
+    gaspolDoMtbCari: function () { return {}; },
+    gaspolDoMtbOcr: function () { return { error: 'OCR server tidak ada di mode latihan.' }; },
+    gaspolDoMtbIsi: function (a) { var p = a[0] || {}; T.isiMtb = T.isiMtb || {}; T.isiMtb[p.idTrip] = p; return { ok: true, idDo: 'DO-TIRUAN-' + p.idTrip, beda: p.isi && p.isi.netto === '1' ? ['Netto (kg): tersimpan "30000", baru "1"'] : [] }; },
     kiosDoIsian: function (a) { var p = a[0] || {}; if (!T.foto[p.idTrip]) return { error: 'Foto DO ' + p.idTrip + ' dulu.' }; var isi = T.isian[p.idTrip] = T.isian[p.idTrip] || {}; Object.keys(p).forEach(function (x) { if (x !== 'kartu' && x !== 'idTrip' && p[x] !== '' && p[x] != null) isi[x] = p[x]; }); return { ok: true, isian: isi, laporNanti: true }; },
     kiosLaporDo: function (a) { var p = a[0] || {}, d = (DO_AWAL[p.kartu] || []).filter(function (x) { return x.id === p.idTrip; })[0]; if (!d || !T.foto[d.id]) return { ok: false, alasan: 'belum ada foto' }; var isi = T.isian[d.id] || {}; if (wajibDo(d).some(function (k) { return isi[k] === undefined || isi[k] === ''; })) return { ok: false, alasan: 'isian belum lengkap' }; T.lapor[d.id] = 1; return { ok: true }; },
     kiosBatalLaporDo: function (a) { var p = a[0] || {}; Object.keys(TK_AWAL).forEach(function (x) { TK_AWAL[x] = TK_AWAL[x].filter(function (d) { return d.id !== p.idTrip; }); }); delete T.foto[p.idTrip]; delete T.isian[p.idTrip]; delete T.lapor[p.idTrip]; return { ok: true, idTrip: p.idTrip }; },

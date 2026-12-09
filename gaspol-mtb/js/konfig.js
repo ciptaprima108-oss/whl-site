@@ -1,11 +1,11 @@
 /* GASPOL WHL — konfigurasi (satu tempat). Versi tampilan = versi APK (tampilan dibawa di APK).
- * SITE MUARA TARA - BAYUNG (MTB), Dodi 9 Des 2026: salinan GaspolAppwww. URL server TIDAK lagi tertanam (dulu Input DO WHL + github WHL).
+ * SITE MURATARA - BAYUNG (MTB), Dodi 9 Des 2026: salinan GaspolAppwww. URL server TIDAK lagi tertanam (dulu Input DO WHL + github WHL).
  * Urutan sumber URL: (1) window.GSP_SITE yang disuntik APK WHL multi-site (Mode Kios) SEBELUM file ini dimuat:
- *     window.GSP_SITE = { KODE:'MTB', NAMA:'MUARA TARA - BAYUNG', INPUTDO:'<url /exec Input DO MTB>', PAGES:'<folder rilis GASPOL MTB/>' };
+ *     window.GSP_SITE = { KODE:'MTB', NAMA:'MURATARA - BAYUNG', INPUTDO:'<url /exec Input DO MTB>', PAGES:'<folder rilis GASPOL MTB/>' };
  *   (2) parameter alamat ?inputdo=<url /exec>  (3) nilai bawaan di bawah (penanda ISI_..., diganti sesudah project MTB dideploy). */
 window.GSP_SITE = window.GSP_SITE || (function () {
   var q = {}; try { location.search.replace(/^[?]/, '').split('&').forEach(function (p) { var i = p.indexOf('='); if (i > 0) q[decodeURIComponent(p.slice(0, i))] = decodeURIComponent(p.slice(i + 1)); }); } catch (e) {}
-  return { KODE: 'MTB', NAMA: 'MUARA TARA - BAYUNG', INPUTDO: q.inputdo || 'ISI_URL_INPUTDO_MTB', PAGES: q.pages || 'ISI_URL_GASPOL_PAGES_MTB/' };
+  return { KODE: 'MTB', NAMA: 'MURATARA - BAYUNG', INPUTDO: q.inputdo || 'ISI_URL_INPUTDO_MTB', PAGES: q.pages || 'ISI_URL_GASPOL_PAGES_MTB/' };
 })();
 window.GSP_KONFIG = (function () {
   var SITE = window.GSP_SITE;

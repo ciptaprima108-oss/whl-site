@@ -5,7 +5,8 @@
    Galat pintu (token / dicabut / app mati / update wajib) diteruskan ke app lewat GSP_API.saatGerbang. */
 window.GSP_API = (function () {
   var K = window.GSP_KONFIG;
-  var KAT = { gaspolFotoDo: 'TULIS', kiosDoIsian: 'TULIS', kiosLaporDo: 'TULIS', kiosBatalLaporDo: 'TULIS',
+  var KAT = { gaspolFotoDo: 'TULIS', gaspolFotoDo3: 'TULIS', gaspolDoMtbIsi: 'TULIS',   /* foto3-mtb-10des */
+    kiosDoIsian: 'TULIS', kiosLaporDo: 'TULIS', kiosBatalLaporDo: 'TULIS',
     kiosRequest: 'UANG', kiosSolarKantor: 'UANG', kiosTtd: 'UANG', kiosTolakDriver: 'UANG', kiosBatal: 'UANG' };
   var GERBANG = ['APP_MATI', 'UPDATE_WAJIB', 'TOKEN_KOSONG', 'TOKEN_SALAH', 'TOKEN_KEDALUWARSA', 'DICABUT', 'PERANGKAT_BEDA'];
   var s = { url: K.SERVER.asli, token: '', perangkat: '', versi: K.KODE, selisih: 0, terakhirOk: 0, latensi: 0 };
@@ -52,7 +53,7 @@ window.GSP_API = (function () {
     if (s.token && !/^gaspol(Ping|Daftar|Cabut|DaftarTablet)$/.test(kir.fn)) isi.token = s.token;
     if (kir.cid) isi.cid = kir.cid;
     if (kir.t) isi.t = kir.t;
-    var ms = opsi.waktu || (kir.fn === 'gaspolFotoDo' ? K.WAKTU.foto : K.WAKTU.biasa), coba = 0, jedaSibuk = [1500, 3000, 6000, 6000, 6000, 6000, 6000, 6000];
+    var ms = opsi.waktu || (/^(gaspolFotoDo3?|gaspolDoMtbOcr)$/.test(kir.fn) ? K.WAKTU.foto : K.WAKTU.biasa), coba = 0, jedaSibuk = [1500, 3000, 6000, 6000, 6000, 6000, 6000, 6000];
     function jalan() {
       coba++;
       return kirimMentah(isi, ms).then(function (j) {

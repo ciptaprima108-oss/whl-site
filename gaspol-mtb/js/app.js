@@ -71,11 +71,11 @@
 
   /* ---------------- pindah layar + langkah 1-6 (kios.html stepper) ---------------- */
   var LAYAR = { daftar: 'layDaftar', depan: 'layDepan', kartu: 'layKartu', pilih: 'layPilih', request: 'layRequest', perbaikan: 'layPerbaikan', tunggu: 'layTunggu', rincian: 'layRincian', ttd: 'layTtd',
-    foto: 'layFoto', isian: 'layIsian', solar: 'laySolar', selesai: 'laySelesai', setelan: 'laySetelan', wajib: 'layWajib', mati: 'layMati', dicabut: 'layDicabut' };
-  var LANGKAH = { depan: [1, 'Scan kartu'], kartu: [2, 'Kartu & DO'], foto: [2, 'Foto DO'], isian: [2, 'Isi data DO'], pilih: [3, 'Pilih'], request: [4, 'P2H'], perbaikan: [4, 'Perbaikan'], solar: [4, 'Solar'], tunggu: [5, 'Tunggu admin'], rincian: [5, 'Disetujui'], ttd: [5, 'Tanda tangan'], selesai: [6, 'Selesai'] };
+    foto: 'layFoto', foto3: 'layFoto3', isi3: 'layIsi3', isian: 'layIsian', solar: 'laySolar', selesai: 'laySelesai', setelan: 'laySetelan', wajib: 'layWajib', mati: 'layMati', dicabut: 'layDicabut' };
+  var LANGKAH = { depan: [1, 'Scan kartu'], kartu: [2, 'Kartu & DO'], foto: [2, 'Foto DO'], foto3: [2, 'Foto 3 kertas DO'], isi3: [2, 'Cek data DO'], isian: [2, 'Isi data DO'], pilih: [3, 'Pilih'], request: [4, 'P2H'], perbaikan: [4, 'Perbaikan'], solar: [4, 'Solar'], tunggu: [5, 'Tunggu admin'], rincian: [5, 'Disetujui'], ttd: [5, 'Tanda tangan'], selesai: [6, 'Selesai'] };
   function ke(nama) {
     var lama = st.layar; if (lama === nama && nama !== 'kartu') return;
-    if (lama === 'depan' || lama === 'foto') { N.kameraBerhenti(); st.senter = false; }
+    if (lama === 'depan' || lama === 'foto' || lama === 'foto3') { N.kameraBerhenti(); st.senter = false; }
     if (lama === 'tunggu' && nama !== 'rincian' && nama !== 'ttd') { clearTimeout(st.poll); st.poll = null; }
     if (lama === 'selesai') clearInterval(st.hitung);
     if (lama === 'setelan') st.admin = null;
@@ -91,6 +91,7 @@
   function sentuh() {
     clearTimeout(st.diam);
     var tawaran = st.layar === 'wajib' && !R.keadaan().wajib && !unduhJalan;   /* v1.2.1: layar pembaruan TIDAK wajib ditinggal -> kembali sendiri */
+    if (st.layar === 'isi3' && st.f3 && st.f3.membaca) return;   /* foto3-mtb-10des: OCR 40-90 dtk, jangan dilempar ke layar awal */
     if (!tawaran && ['depan', 'daftar', 'tunggu', 'rincian', 'ttd', 'wajib', 'mati', 'dicabut'].indexOf(st.layar) >= 0) return;
     st.diam = setTimeout(function () { if (modalTerbuka()) tutupModal(); ke(st.token ? 'depan' : 'daftar'); }, st.layar === 'setelan' ? 300000 : K.DIAM_MS);
   }
@@ -672,6 +673,7 @@
   /* ---------------- FOTO DO: pilih kertas dulu (kios.html fotoDo / pilihKertas), lalu baca DO live ---------------- */
   function pilihKertas(i) {
     var k = st.kartu, t = (k.terbuka || [])[i]; if (!t) return; var jr = W.jenisRute(t.rute);
+    if (pakaiFoto3()) return mulaiFoto3(t);   /* foto3-mtb-10des: site MTB = 3 kertas (PSU/ISP/SBL) */
     if (st.ping && st.ping.fitur && st.ping.fitur.fotoDoNative === false) return fotoLama(t);
     if (!jr) return mulaiFoto(t); Suara.tap();
     var beda = W.unitDoBeda(t, k);
@@ -758,6 +760,151 @@
     });
   }
   function antreLapor(d) { Q.tambah(A.buatKiriman('kiosLaporDo', [{ kartu: st.kartu.kartu, idTrip: d.id }]), { label: 'Lapor DO ' + d.id, kelompok: d.id }).then(function () { Q.proses().catch(function () {}); }); }
+
+  /* ---------------- foto3-mtb-10des: SITE MTB — 1 DO = 3 FOTO (Form PSU, Tiket Keluar ISP, Tiket Timbang SBL) + baca berlapis ----------------
+     Server Input DO MTB: gaspolFotoDo3 (tiap foto, SBL juga dicatat ke FOTO DO lama), gaspolDoMtbKonteks / Cari / Ocr (BACA), gaspolDoMtbIsi (TULIS). */
+  var F3_JENIS = ['PSU', 'ISP', 'SBL'];
+  var F3_INFO = { PSU: ['Form PSU', 'kode 6 angka kiri atas'], ISP: ['Tiket Keluar ISP', 'ISP-xxxxxx'], SBL: ['Tiket Timbang SBL', 'SBL/xxxxxxx + berat'] };
+  var F3_KOLOM = ['sbl', 'tanggal', 'jam', 'lambung', 'driver', 'bruto', 'tara', 'netto', 'isp', 'tglIsp', 'jamIsp', 'psu'];
+  function pakaiFoto3() { return !!(K.SITE && K.SITE.KODE === 'MTB') && !(st.ping && st.ping.fitur && st.ping.fitur.fotoDo3 === false); }
+  function f3Blob(d) { var p = String(d).split(','), b = atob(p[1] || ''), u = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return new Blob([u], { type: 'image/jpeg' }); }
+  function mulaiFoto3(d) {
+    var k = st.kartu; Suara.tap();
+    if (!st.f3 || st.f3.do.id !== d.id) st.f3 = { do: d, slot: { PSU: '', ISP: '', SBL: d.foto ? 'ok' : '' }, data: {}, aktif: '', foto: '' };   /* foto DO lama (SBL) sudah ada di server */
+    $('f3Judul').innerHTML = 'Foto 3 kertas · DO ' + esc(d.id) + (d.lambung ? ' · ' + esc(d.lambung) : '');
+    var beda = W.unitDoBeda(d, k); $('f3UnitBeda').hidden = !beda; if (beda) teks('f3UnitBeda', '⚠ ' + W.labelUnitBeda(d, k) + ' ≠ ' + k.lambung + ' — foto kertas DO milik ' + d.lambung);
+    ke('foto3'); f3Ke(f3Berikut());
+  }
+  function f3Berikut() { var f = st.f3; return F3_JENIS.filter(function (j) { return !f.slot[j]; })[0] || ''; }
+  function f3Gambar() {
+    var f = st.f3; if (!f) return;
+    $('f3Slot').innerHTML = F3_JENIS.map(function (j, i) {
+      var s = f.slot[j], cl = (j === f.aktif ? 'aktif ' : '') + (s === 'ok' ? 'ok' : s === 'antre' ? 'antre' : '');
+      var ket = s === 'ok' ? '✅ tersimpan' : s === 'antre' ? '⏳ tersimpan di tablet, terkirim saat ada sinyal' : j === f.aktif ? '📷 sekarang' : 'belum';
+      return '<button data-f3="' + j + '" class="' + cl + '"><span class="no">' + (s ? '✓' : i + 1) + '</span><span class="tk"><b>' + esc(F3_INFO[j][0]) + '</b><small>' + esc(F3_INFO[j][1]) + ' · ' + ket + (s ? ' · ketuk untuk ulang' : '') + '</small></span>' + (f.data[j] ? '<img alt="" src="' + f.data[j] + '">' : '') + '</button>';
+    }).join('');
+    [].forEach.call($('f3Slot').querySelectorAll('[data-f3]'), function (b) { b.onclick = function () { Suara.tap(); f3Ke(b.dataset.f3); }; });
+    var semua = !f3Berikut(); $('f3Akhir').hidden = !(semua && !f.aktif);
+    $('tF3Baca').hidden = !Object.keys(f.data).length;
+  }
+  /** aktifkan slot j (kamera menyala) atau, kalau j kosong, 3 slot beres -> tombol akhir */
+  function f3Ke(j) {
+    var f = st.f3; f.aktif = j; f.foto = '';
+    $('f3Hasil').hidden = true; $('tF3Ulang').hidden = true; $('tF3Simpan').hidden = true;
+    $('f3Tombol').hidden = !j; $('tF3Jepret').hidden = false; $('tF3Jepret').disabled = false;
+    f3Gambar();
+    if (!j) { N.kameraBerhenti(); teks('f3Status', '✅ 3 kertas sudah difoto. Tekan Baca otomatis untuk cek data, atau simpan foto dulu.'); return; }
+    teks('f3Status', 'Foto ' + F3_INFO[j][0] + ' (' + F3_INFO[j][1] + '). Kertas rata, terang, penuh di bingkai.');
+    setTimeout(function () { if (st.layar !== 'foto3' || f.aktif !== j) return; N.kameraMulai('do', $('kamFoto3')).then(function () {}, function (e) { teks('f3Status', 'Kamera tidak menyala: ' + e.message + ' — pakai tombol 📁 Pakai kamera HP.'); }); }, 60);
+  }
+  function f3Pratinjau(data) {
+    var f = st.f3; f.foto = data; N.kameraBerhenti();
+    $('f3Hasil').src = data; $('f3Hasil').hidden = false; $('tF3Jepret').hidden = true; $('tF3Ulang').hidden = false; $('tF3Simpan').hidden = false;
+    teks('f3Status', 'Periksa foto ' + F3_INFO[f.aktif][0] + ': tulisan terbaca jelas? Lalu Simpan foto ini.');
+  }
+  $('tF3Jepret').onclick = function () {
+    var b = this; if (b.disabled || !st.f3 || !st.f3.aktif) return; b.disabled = true; teks('f3Status', 'Memotret…');
+    N.jepret(K.FOTO.maks, K.FOTO.mutu).then(function (h) { Suara.scan(); f3Pratinjau(h.data); }, function (e) { b.disabled = false; teks('f3Status', e.message + ' — pakai tombol 📁 Pakai kamera HP.'); });
+  };
+  $('tF3File').onclick = function () { if (!st.f3 || !st.f3.aktif) return; $('f3Input').value = ''; $('f3Input').click(); };
+  $('f3Input').onchange = function () {
+    var fl = this.files && this.files[0]; if (!fl || !st.f3) return; teks('f3Status', 'Mengecilkan foto…');
+    var kecil = window.ScanDoMtb && ScanDoMtb.kecilkan ? ScanDoMtb.kecilkan(fl) : Promise.reject(new Error('Pengolah foto belum termuat.'));
+    kecil.then(f3Pratinjau, function (e) { teks('f3Status', e.message); });
+  };
+  $('tF3Ulang').onclick = function () { if (st.f3) f3Ke(st.f3.aktif); };
+  $('tF3Senter').onclick = function () { togolSenter(this); };
+  $('tF3Tutup').onclick = function () { f3Selesai(); };
+  $('tF3Nanti').onclick = function () { pop({ ik: '📸', jd: 'Foto DO ' + st.f3.do.id + ' tersimpan', sb: 'Data DO diisi nanti', kr: '34,197,94', suara: 'sukses', ms: 1400 }); f3Selesai(); };
+  $('tF3Simpan').onclick = function () {
+    var f = st.f3, j = f && f.aktif; if (!j || !f.foto) return;
+    var kir = A.buatKiriman('gaspolFotoDo3', [{ kartu: st.kartu.kartu, idTrip: f.do.id, jenis: j, foto: f.foto, barcode: [] }]), data = f.foto;
+    $('tF3Simpan').disabled = true; muat('Mengirim foto ' + F3_INFO[j][0] + '…');
+    A.panggil(kir).then(function (r) {
+      muat(false); $('tF3Simpan').disabled = false; var h = r.hasil || {};
+      if (h.error) { galatModal(h.error, 'Foto ' + j + ' ditolak', function () { f3Ke(j); }); return; }
+      f.data[j] = data; f.slot[j] = 'ok'; if (h.slot) F3_JENIS.forEach(function (x) { if (h.slot[x] && !f.slot[x]) f.slot[x] = 'ok'; });
+      if (j === 'SBL') f.do.foto = f.do.foto || 'ada';
+      toast('✅ ' + F3_INFO[j][0] + ' tersimpan'); f3Ke(f3Berikut());
+    }, function (e) {
+      muat(false); $('tF3Simpan').disabled = false;
+      if (e.jaringan) { Q.tambah(kir, { label: 'Foto ' + j + ' DO ' + f.do.id, kelompok: f.do.id }).then(function () { f.data[j] = data; f.slot[j] = 'antre'; if (j === 'SBL') { f.do.foto = f.do.foto || 'antre'; f.do.offline = true; } toast('⏳ Tidak ada sinyal — foto ' + j + ' disimpan di tablet'); f3Ke(f3Berikut()); }); return; }
+      if (!/^(TOKEN_|DICABUT|PERANGKAT_BEDA|APP_MATI|UPDATE_WAJIB)/.test(e.kode || '')) galatModal(e.message);
+    });
+  };
+  /** keluar dari alur 3 foto: kartu dibaca ulang; DO yang sudah lengkap dilapor seperti alur lama */
+  function f3Selesai() {
+    var id = st.f3 && st.f3.do.id; N.kameraBerhenti(); st.f3 = null; ke('kartu'); tampilKartu();
+    var p = navigator.onLine === false ? null : segarkanKartu();
+    if (p && p.then) p.then(function () { var d = ((st.kartu && st.kartu.terbuka) || []).filter(function (x) { return x.id === id; })[0]; if (d && W.lengkapDo(d)) antreLapor(d); }, function () {});
+  }
+
+  /* ----- baca berlapis (ScanDoMtb, sama dengan Input DO MTB doSubcon "Baca otomatis") ----- */
+  $('tF3Baca').onclick = function () {
+    var f = st.f3; if (!f) return; f.membaca = true; f.hasil = null; f.kenal = {}; f.yakinKosong = 0;
+    teks('i3Judul', '🔎 Data DO ' + f.do.id); teks('i3Galat', ''); $('i3Pesan').hidden = true; $('i3Tabel').innerHTML = ''; $('tI3Simpan').hidden = true;
+    teks('i3Prog', 'Menyiapkan… (±1 menit untuk 3 foto). Boleh tekan "Isi nanti".'); ke('isi3');
+    var kon = { unit: [], hariIni: hariIni() };
+    function konteks() { return { unit: kon.unit || [], hariIni: kon.hariIni || hariIni(), cariDo: function (j, v) { return (f.kenal || {})[j + '|' + String(v).replace(/\D/g, '').replace(j === 'PSU' ? /^0+/ : /^$/, '')] || null; } }; }
+    function prog(t) { if (st.f3 === f && st.layar === 'isi3') teks('i3Prog', t); }
+    var ocrServer = function (dataUrl) { return A.panggil('gaspolDoMtbOcr', [dataUrl], { waktu: K.WAKTU.foto, sekali: true }).then(function (r) { return (r.hasil || {}).teks || ''; }); };
+    var file = {}; F3_JENIS.forEach(function (j) { if (f.data[j]) file[j] = f3Blob(f.data[j]); });
+    if (!window.ScanDoMtb || !ScanDoMtb.bacaTiga) { f3TampilHasil(f, { kolom: {}, ragu: F3_KOLOM.slice(), catatan: ['Pembaca otomatis tidak termuat — ketik dari kertas.'] }); return; }
+    A.panggil('gaspolDoMtbKonteks', []).then(function (r) { kon = r.hasil || kon; }, function () {})
+      .then(function () { return ScanDoMtb.bacaTiga(file, { kon: konteks(), prog: prog, ocrServer: ocrServer }); })
+      .then(function (h) {
+        var daftar = [['SBL', h.kolom.sbl], ['PSU', h.kolom.psu], ['ISP', h.kolom.isp]].filter(function (x) { return x[1] && x[1].nilai && !/\?/.test(x[1].nilai); }).map(function (x) { return { jenis: x[0], nilai: x[1].nilai }; });
+        prog('Mencocokkan dengan rekap DO…');
+        return (daftar.length ? A.panggil('gaspolDoMtbCari', [daftar]).then(function (r) { f.kenal = r.hasil || {}; }, function () {}) : Promise.resolve()).then(function () {
+          var per = h.perKertas || {}, u = ScanDoMtb.cocokkan({ SBL: per.SBL && per.SBL.kolom, ISP: per.ISP && per.ISP.kolom, PSU: per.PSU && per.PSU.kolom }, konteks()); u.perKertas = per; return u;
+        });
+      })
+      .then(function (h) { f3TampilHasil(f, h); }, function (e) { f3TampilHasil(f, { kolom: {}, ragu: F3_KOLOM.slice(), catatan: ['Baca otomatis gagal: ' + e.message + ' — ketik dari kertas.'] }); });
+  };
+  function f3TampilHasil(f, h) {
+    f.membaca = false; if (st.f3 !== f) return; f.hasil = h; h.kolom = h.kolom || {}; h.ragu = h.ragu || []; h.catatan = h.catatan || [];
+    var d = f.do, kd = st.kartu || {};
+    /* lambung & driver diketahui pasti dari trip/kartu kalau kertas tidak terbaca yakin */
+    [['lambung', String(d.lambung || kd.lambung || '').replace(/\D/g, '').slice(-4), 'trip ' + d.id], ['driver', kd.driver || '', 'kartu driver']].forEach(function (x) {
+      if (x[1] && (!h.kolom[x[0]] || !h.kolom[x[0]].nilai || h.ragu.indexOf(x[0]) > -1)) {
+        h.kolom[x[0]] = { nilai: x[1], yakin: 1, sumber: x[2] }; h.ragu = h.ragu.filter(function (k) { return k !== x[0]; });
+      }
+    });
+    teks('i3Prog', h.ragu.length ? '✍️ ' + h.ragu.length + ' kolom KUNING tidak yakin terbaca: ketik dari kertas. Kolom lain cukup dicek.' : '✅ Semua kolom terbaca. Cek sekilas lalu Simpan.');
+    var cat = h.catatan.slice(); if (h.kolom.dobel) cat.push('Nomor ini sudah ada di rekap DO (' + h.kolom.dobel.nilai + '): kolom kosong dilengkapi, data lama tidak ditimpa.');
+    $('i3Pesan').hidden = !cat.length; $('i3Pesan').innerHTML = cat.map(esc).join('<br>');
+    var LB = (window.ScanDoMtb && ScanDoMtb.LABEL) || {};
+    $('i3Tabel').innerHTML = F3_KOLOM.map(function (k) {
+      var x = h.kolom[k] || {}, ragu = h.ragu.indexOf(k) > -1, tipe = /^(tanggal|tglIsp)$/.test(k) ? 'date' : /^jam/.test(k) ? 'time' : 'text', im = /^(bruto|tara|netto|lambung|psu)$/.test(k) ? ' inputmode="numeric"' : '';
+      return '<tr class="' + (ragu ? 'ragu' : '') + '"><td class="lb">' + esc(LB[k] || k) + '<small>' + (x.nilai ? (ragu ? '⚠ ' : '✓ ') + Math.round((x.yakin || 0) * 100) + '% · ' + esc(x.sumber || '') : 'tidak terbaca') + '</small></td>' +
+        '<td><input data-k="' + k + '" type="' + tipe + '"' + im + ' class="isian' + (tipe === 'text' ? ' kapital' : '') + '" autocomplete="off" value="' + esc(String(x.nilai || '').replace(/\?/g, '')) + '" placeholder="' + (ragu ? 'ketik dari kertas' : '') + '"></td></tr>';
+    }).join('');
+    $('tI3Simpan').hidden = false; $('tI3Simpan').disabled = false; Suara.scan();
+  }
+  $('i3Tabel').addEventListener('focusout', function (e) { var t = e.target; if (t && t.classList && t.classList.contains('kapital')) t.value = t.value.toUpperCase(); });
+  $('tI3Nanti').onclick = function () { if (st.f3) st.f3.membaca = false; f3Selesai(); };
+  $('tI3Simpan').onclick = function () {
+    var f = st.f3; if (!f || !f.hasil) return;
+    var isi = {}, manual = [], kosong = [];
+    [].forEach.call($('i3Tabel').querySelectorAll('input[data-k]'), function (i) {
+      var k = i.dataset.k, v = String(i.value || '').trim().toUpperCase(), x = f.hasil.kolom[k] || {};
+      isi[k] = v; if (v && (v !== String(x.nilai || '').toUpperCase() || f.hasil.ragu.indexOf(k) > -1)) manual.push(k); if (!v) kosong.push((ScanDoMtb.LABEL || {})[k] || k);
+    });
+    if (kosong.length && f.yakinKosong < 1) { f.yakinKosong++; teks('i3Galat', 'Masih kosong: ' + kosong.join(', ') + '. Kalau memang tidak ada di kertas, tekan Simpan sekali lagi.'); Suara.gagal(); return; }
+    f.yakinKosong = 0; teks('i3Galat', '');
+    var kir = f.kirIsi && JSON.stringify(f.kirIsi.args) === JSON.stringify([{ kartu: st.kartu.kartu, idTrip: f.do.id, isi: isi, manual: manual }]) ? f.kirIsi : (f.kirIsi = A.buatKiriman('gaspolDoMtbIsi', [{ kartu: st.kartu.kartu, idTrip: f.do.id, isi: isi, manual: manual }]));
+    $('tI3Simpan').disabled = true; muat('Menyimpan data DO…');
+    A.panggil(kir).then(function (r) {
+      muat(false); $('tI3Simpan').disabled = false; var h = r.hasil || {};
+      if (h.error) { f.kirIsi = null; teks('i3Galat', h.error); Suara.gagal(); return; }
+      pop({ ik: '📄', jd: '3 kertas DO tersimpan', sb: 'DO ' + f.do.id + (h.idDo ? ' · ' + h.idDo : ''), ket: h.beda && h.beda.length ? 'Data beda dengan rekap, admin akan cek' : '', kr: '34,197,94', suara: 'sukses', ms: h.beda && h.beda.length ? 3200 : 1800 });
+      f3Selesai();
+    }, function (e) {
+      muat(false); $('tI3Simpan').disabled = false;
+      if (e.jaringan) { Q.tambah(kir, { label: 'Data DO ' + f.do.id, kelompok: f.do.id }).then(function () { pop({ ik: '⏳', jd: '3 kertas DO tersimpan di tablet', sb: 'DO ' + f.do.id, ket: 'Terkirim otomatis begitu ada sinyal', kr: '250,204,21', suara: 'sukses', ms: 2200 }); f3Selesai(); }); return; }
+      if (!/^(TOKEN_|DICABUT|PERANGKAT_BEDA|APP_MATI|UPDATE_WAJIB)/.test(e.kode || '')) teks('i3Galat', e.message);
+    });
+  };
 
   /* ---------------- ISIAN DATA DO (kios.html bukaIsian / simpanIsian: format otomatis + validasi) ---------------- */
   function bukaIsian(i, tulisan, online) {
