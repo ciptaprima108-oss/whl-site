@@ -1,0 +1,741 @@
+/* WHL App — DATA KARYAWAN: karyawan baru + kelengkapan data semua staf & driver (karyawan-baru-21nov, Hesti 21 Nov 2026).
+ * Pak Fanza / Reza: masukkan karyawan baru (TYREMAN, MEKANIK MAINTENANCE, dst) dengan data lengkap, langsung tersambung ke semua sistem;
+ * plus katalog semua orang (gaya Katalog unit): siapa LENGKAP / BELUM + isian yang kurang, tombol Lengkapi.
+ * Foto KTP / SIM -> AI server (kunci Tanya AI WHL) mengisi form -> dikoreksi -> Simpan. Yang diketik manual cukup No HP & Tgl masuk.
+ * HAK: menu cuma tampil untuk Fanza WHL-01001, Reza WHL-01003, Rike WHL-01010 DAN server punya pusatKbDaftar; server juga menolak orang lain.
+ * Server: DASHBOARD KaryawanBaru.gs lewat api pusat:
+ *   pusatKbOpsi [token] · pusatKbDaftar [token, paksa] · pusatKbDetail [token, id] · pusatKbFoto [token, id, 'ID'|'KTP'|'SIM']
+ *   pusatKbUnggah [token, {jenis, mime, b64, baca}] · pusatKbSimpan [token, {mode, id, isi, foto, mini, orangBeda}] · pusatKbEkspor [token, {jenis, semua, ids, tandai}]
+ * Data pribadi TIDAK disimpan di HP (cuma di memori selama layar terbuka; dibuang saat Keluar lewat lupakan()).
+ * v3.47 (23 Nov, Fanza): langkah 3 = FOTO WAJAH (latar apa saja) -> dipotong + latar diputihkan di HP (idcard.js, tanpa AI)
+ *   -> disimpan sebagai foto ID card (pusatKbUnggah jenis ID, server tidak berubah) -> KARTU ID CARD resmi dirakit otomatis (depan + QR belakang).
+ *   Upload foto ID card jadi (cara lama) tetap ada. Foto di penampil bisa di-zoom (zoom-foto.js).
+ */
+(function () {
+  'use strict';
+  var API = window.WHL_API, R = window.WHL_RASA || {};
+  var IZIN = ['WHL01001', 'WHL01003', 'WHL01010', 'WHL01041']; /* adel-data-karyawan-2des */
+  var NB = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  var CTX = null, lapisEl = null, layar = 'daftar', D = null, OPSI = null, galat = '', memuat = false, urutan = 0;
+  var F = { cari: '', jenis: 'SEMUA', divisi: '', kurang: false, status: 'AKTIF', pt: '', vendorBaru: false }; /* kimper-app-cek-3des */ /* karyawan-nonaktif-30nov: status AKTIF | NONAKTIF | SEMUA */
+  var U = null, uMuat = false, uGalat = '', FOTO = {}, FORM = null, EK = null, ekMuat = false;
+  var DOPSI = null, DINFO = {}; /* app-tambah-driver-29nov: opsi driver + status sinkron per driver */
+  var NON = null; /* karyawan-nonaktif-30nov: form nonaktif / aktifkan lagi */
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function sesi() { return CTX && CTX.sesi(); }
+  function roti(t) { if (CTX && CTX.roti) CTX.roti(t); }
+  function kunci(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function panggil(fn, args, ms) { var S = sesi(); return API.Pusat.panggil(fn, [S && S.tokenPusat].concat(args || []), ms || 45000); }
+  function tglID(t) { if (!/^\d{4}-\d{2}-\d{2}$/.test(t || '')) return t || ''; return (+t.slice(8, 10)) + ' ' + NB[+t.slice(5, 7) - 1] + ' ' + t.slice(0, 4); }
+  function inisial(n) { return String(n || '?').trim().split(/\s+/).slice(0, 2).map(function (w) { return w.charAt(0); }).join('').toUpperCase(); }
+
+  /* ---------- hak ---------- */
+  function sayaBoleh(S) {
+    var u = S && S.user; if (!u || u.peran === 'driver') return false;
+    return [S.idProfil, S.idKetik, u.nrp, u.id].some(function (x) { return x && IZIN.indexOf(kunci(x)) >= 0; });
+  }
+  function boleh(S) { S = S || sesi(); var X = API.Pusat; return sayaBoleh(S) && !!(X.punya && X.punya('pusatKbDaftar')); }
+  /* app-tambah-driver-29nov: tombol driver hanya kalau server punya fungsinya (hak sebenarnya dicek server: KB_IZIN_DRIVER) */
+  function bolehDriver() { var X = API.Pusat; return boleh() && !!(X.punya && X.punya('pusatKbDriverSimpan')) && !(DOPSI && DOPSI.saklar && DOPSI.saklar.FITUR === false); }
+
+  /* ---------- gaya (ikut variabel tema app; pola Katalog unit) ---------- */
+  function pasangGaya() {
+    if (document.getElementById('kbGaya')) return;
+    var st = document.createElement('style'); st.id = 'kbGaya';
+    st.textContent = [
+      '.kryLapis .ksnKp .sp{flex:1}.kryLapis .ksnKp .kb.segar.putar{animation:kbPutar 1s linear infinite}@keyframes kbPutar{to{transform:rotate(360deg)}}',
+      '.kbProg{background:var(--panel);border:1px solid var(--garis);border-radius:16px;padding:12px 14px;margin-bottom:10px;box-shadow:var(--bayang)}',
+      '.kbProg .ag{font-size:26px;font-weight:900;letter-spacing:-.4px}.kbProg small{color:var(--redup);font-weight:700;font-size:12.5px}',
+      '.kbProg .bar{height:9px;border-radius:9px;background:var(--panel2);margin-top:8px;overflow:hidden}.kbProg .bar i{display:block;height:100%;background:var(--hijau);border-radius:9px}',
+      '.kbProg .ket{font-size:12px;color:var(--redup);margin-top:6px;line-height:1.45}',
+      '.kbProg .kbRk{font-size:12.5px;margin-top:8px;line-height:1.55}.kbProg .kbRk i{font-style:normal;font-weight:900;color:var(--tKuning)}',
+      '.kbBaru{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:50px;border-radius:14px;margin:0 0 10px;font-size:15.5px;font-weight:800}',
+      '.kbCari{position:relative;margin:2px 0 8px}.kbCari input{width:100%;box-sizing:border-box;font-size:16px;min-height:46px;padding:11px 14px;border-radius:14px}',
+      '.kbSeg{display:flex;gap:4px;background:var(--panel2);border-radius:999px;padding:3px;margin-bottom:8px}.kbSeg button{flex:1;font-size:13px;font-weight:800;padding:8px 6px;border-radius:999px;color:var(--redup);min-height:36px}',
+      '.kbSeg button.on{background:var(--panel);color:var(--teks);box-shadow:var(--bayang)}',
+      '.kbChips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 10px;scrollbar-width:none}.kbChips::-webkit-scrollbar{display:none}',
+      '.kbChip{flex:none;font-size:12.5px;font-weight:700;padding:7px 12px;border-radius:999px;border:1px solid var(--garis);color:var(--redup);background:var(--panel);min-height:34px;white-space:nowrap}',
+      '.kbChip.on{background:var(--utama);border-color:var(--utama);color:#fff}.kbChip.mrh.on{background:#dc4c4c;border-color:#dc4c4c}',
+      '.kbJml{font-size:12.5px;color:var(--redup);margin:0 2px 8px}',
+      '.kbGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}',
+      '.kbKartu{display:block;width:100%;text-align:left;padding:0;border-radius:16px;overflow:hidden;background:var(--panel);border:1px solid var(--garis);color:var(--teks);box-shadow:var(--bayang);min-width:0}',
+      '.kbKartu .fo{position:relative;aspect-ratio:1/1;background:var(--panel2);display:flex;align-items:center;justify-content:center;overflow:hidden}',
+      '.kbKartu .fo img{width:100%;height:100%;object-fit:cover;display:block}.kbKartu .fo .ini{font-size:34px;font-weight:900;color:var(--samar)}',
+      '.kbKartu .jn{position:absolute;left:7px;top:7px;font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:999px;background:rgba(21,101,192,.88);color:#fff}.kbKartu .jn.drv{background:rgba(124,58,237,.88)}',
+      '.kbKartu .lc{position:absolute;right:7px;top:7px;font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:999px;background:#1fae69;color:#fff}.kbKartu .lc.blm{background:#f59e0b;color:#1a1a1a}',
+      '.kbKartu .br{position:absolute;left:7px;bottom:7px;font-size:10.5px;font-weight:800;padding:3px 7px;border-radius:999px;background:#dc4c4c;color:#fff}',
+      '.kbKartu .bw{padding:9px 10px 10px}.kbKartu .nm{font-size:14.5px;font-weight:900;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}',
+      '.kbKartu .id{font-size:12px;color:var(--redup);font-weight:700;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.kbKartu .kr{font-size:11.5px;color:var(--tKuning);font-weight:700;margin-top:4px;line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}.kbKartu .kr.ok{color:var(--tHijau)}',
+      '.kbKartu .bar{height:4px;border-radius:9px;background:var(--panel2);margin-top:6px;overflow:hidden}.kbKartu .bar i{display:block;height:100%;background:var(--hijau);border-radius:9px}',
+      '.kbKosong{text-align:center;color:var(--redup);padding:36px 12px;font-size:14px}',
+      '.kbAtas{display:flex;gap:12px;align-items:center;margin-bottom:12px}.kbAtas .pp{width:92px;height:92px;border-radius:18px;overflow:hidden;background:var(--panel2);flex:none;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:var(--samar)}',
+      '.kbAtas .pp img{width:100%;height:100%;object-fit:cover}.kbAtas h1{font-size:21px;font-weight:900;margin:0;line-height:1.15}.kbAtas .sub{font-size:13px;color:var(--redup);font-weight:700;margin-top:3px}',
+      '.kbTags{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}.kbTag{font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:999px;background:var(--panel2);color:var(--redup)}.kbTag.ok{background:#1fae69;color:#fff}.kbTag.blm{background:#f59e0b;color:#1a1a1a}',
+      '.kbKurang{background:rgba(245,158,11,.11);border:1px solid rgba(245,158,11,.4);border-radius:14px;padding:10px 12px;font-size:13px;margin-bottom:10px;line-height:1.5}',
+      '.kbH2{font-size:12px;text-transform:uppercase;letter-spacing:1.3px;color:var(--redup);margin:16px 4px 8px;font-weight:700}',
+      '.kbRow{display:flex;justify-content:space-between;gap:12px;padding:9px 0;border-top:1px solid var(--garis);font-size:14px}.kbRow:first-child{border-top:0}.kbRow span{color:var(--redup)}.kbRow b{text-align:right;word-break:break-word}.kbRow b.kos{color:var(--samar);font-weight:600}',
+      '.kryLapis .kartu{padding:4px 16px;display:block}',
+      '.kbDok{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}.kbDok button{border-radius:14px;overflow:hidden;background:var(--panel2);aspect-ratio:4/3;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;color:var(--redup);border:1px dashed var(--garis);padding:0;position:relative}',
+      '.kbDok button img{width:100%;height:100%;object-fit:cover}.kbDok button i{position:absolute;left:6px;bottom:6px;font-style:normal;font-size:10.5px;padding:2px 7px;border-radius:999px;background:rgba(0,0,0,.6);color:#fff}',
+      '.kbAksi{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}.kbAksi button{min-height:50px;margin:0;font-size:15px;border-radius:14px}',
+      '.kbBtn2{border-radius:14px;font-weight:800;font-size:14px;background:var(--panel2);color:var(--teks);border:1px solid var(--garis);min-height:46px;padding:0 12px}',
+      /* form */
+      '.kbF label{display:block;font-size:12.5px;font-weight:800;color:var(--redup);margin:11px 0 5px}.kbF .isian{width:100%;box-sizing:border-box;min-height:46px;font-size:16px}',
+      '.kbF .kapital{text-transform:uppercase}.kbF .ai{font-size:10.5px;font-weight:800;color:#fff;background:#7c3aed;border-radius:999px;padding:1px 7px;margin-left:6px;vertical-align:1px}',
+      '.kbF .wajib{color:#dc4c4c}.kbF .dua{display:grid;grid-template-columns:1fr 1fr;gap:8px}',
+      '.kbUp{background:var(--panel);border:1px solid var(--garis);border-radius:16px;padding:12px;margin-bottom:10px}.kbUp h3{margin:0 0 3px;font-size:15.5px;font-weight:900}.kbUp .kc{font-size:12.5px;color:var(--redup);line-height:1.45}',
+      '.kbUp .tb{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px}.kbUp .tb label{display:flex;align-items:center;justify-content:center;margin:0;min-height:46px}',
+      '.kbUp .prev{margin-top:9px;border-radius:12px;overflow:hidden;background:var(--panel2);position:relative}.kbUp .prev img{display:block;width:100%;max-height:200px;object-fit:contain}',
+      '.kbUp .st{font-size:12.5px;font-weight:700;margin-top:7px}.kbUp .st.ok{color:var(--tHijau)}.kbUp .st.blm{color:var(--tKuning)}.kbUp .st.mrh{color:var(--tMerah)}',
+      '.kbIdBaru{background:var(--tint);border-radius:14px;padding:10px 12px;font-size:13.5px;margin-bottom:10px}.kbIdBaru b{font-size:17px}',
+      '.kbGalat{background:rgba(220,76,76,.10);border:1px solid rgba(220,76,76,.35);border-radius:14px;padding:10px 12px;font-size:13.5px;margin-top:10px;line-height:1.45}',
+      '.kbCent{display:flex;gap:9px;align-items:center;font-size:14px;font-weight:700;margin-top:12px}.kbCent input{width:22px;height:22px}',
+      '.kbSimpan{position:sticky;bottom:0;padding:10px 0 calc(8px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(0,0,0,0),var(--bg) 30%)}',
+      /* ID card */
+      '.kbIdc{width:240px;aspect-ratio:54/85.6;margin:6px auto 12px;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 6px 24px rgba(0,0,0,.25);display:flex;flex-direction:column;align-items:center;font-family:Arial,sans-serif;color:#0b1a33}',
+      '.kbIdc .ka{width:100%;background:#0b1a33;color:#fff;text-align:center;padding:10px 0 7px;font-weight:900;letter-spacing:.3px;font-size:11.5px;border-bottom:4px solid #f5b400}.kbIdc .ka small{display:block;font-size:6.5px;letter-spacing:1.6px;font-weight:800;color:#f5c24a;margin-top:2px}',
+      '.kbIdc .kbPita{width:100%;background:#0d4fa8;color:#fff;text-align:center;font-size:7.5px;font-weight:800;letter-spacing:1.6px;padding:4px 0}',
+      '.kbIdc .fo{width:50%;aspect-ratio:376/466;margin-top:9px;border:3px solid #0b1a33;outline:4px solid #f5b400;border-radius:2px;overflow:hidden;background:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900;color:#94a3b8}',
+      '.kbIdc .fo img{width:100%;height:100%;object-fit:cover}.kbIdc .nm{font-weight:900;font-size:13px;margin-top:9px;text-align:center;padding:0 8px;line-height:1.15}',
+      '.kbIdc .jb{background:#f5b400;border-radius:99px;padding:3px 12px;font-weight:900;font-size:9.5px;letter-spacing:.8px;margin-top:5px}.kbIdc .nk{font-size:7.5px;letter-spacing:1.4px;color:#64748b;font-weight:800;margin-top:7px}.kbIdc .id{font-family:Consolas,monospace;font-weight:900;font-size:16px}',
+      '.kbTsv{width:100%;box-sizing:border-box;min-height:120px;font-family:Consolas,monospace;font-size:12px}',
+      '.kbLihat{position:fixed;inset:0;z-index:10;background:#000;display:flex;flex-direction:column}.kbLihat .ats{display:flex;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;color:#fff}.kbLihat .ats b{flex:1}',
+      '.kbAtur{position:fixed;inset:0;z-index:11;background:#0b0f16;color:#fff;display:flex;flex-direction:column}.kbAtur .ats{display:flex;align-items:center;gap:8px;padding:calc(10px + env(safe-area-inset-top)) 12px 6px}.kbAtur .ats b{flex:1;font-size:16px}.kbAtur .ats button{color:#fff;font-size:24px;min-width:44px;min-height:44px}',
+      '.kbAtur .isi{flex:1;overflow:auto;padding:4px 16px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:10px}.kbAtur .bk{width:min(70vw,290px);flex:none;margin-top:10px;border:5px solid #0b1a33;outline:7px solid #f5b400;background:#fff}.kbAtur .bk canvas{display:block;width:100%;height:auto;touch-action:none}',
+      '.kbAtur .tip{font-size:12.5px;color:#cbd5e1;text-align:center;max-width:380px;line-height:1.45}.kbAtur .tbl{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}.kbAtur .tbl button{min-width:52px;min-height:44px;border-radius:12px;background:rgba(255,255,255,.14);color:#fff;font-weight:900;font-size:17px;padding:0 14px}',
+      '.kbAtur .kbCent{color:#fff;margin-top:2px}.kbAtur .tUtama{width:100%;max-width:380px;min-height:52px;margin:4px 0 0}',
+      '.kbKartuMini{margin-top:9px;text-align:center}.kbKartuMini img{width:150px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25)}.kbIdJadi{display:block;margin:10px 0 0;font-size:12px;color:var(--redup);text-align:center;font-weight:600}.kbIdJadi u{color:var(--utama);font-weight:800}',
+      '.kbKartuJadi{display:grid;grid-template-columns:1fr 1fr;gap:10px;max-width:520px;margin:4px auto}.kbKartuJadi img{width:100%;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.25)}.kbKartuJadi .kbKosong{grid-column:1/-1}',
+      '.kbLihat .ats button{color:#fff;font-size:26px;min-width:44px;min-height:44px}.kbLihat .tg{flex:1;min-height:0;position:relative;overflow:hidden;display:flex;align-items:center;justify-content:center}.kbLihat .tg img{max-width:100%;max-height:100%;object-fit:contain}'
+      /* app-tambah-driver-29nov */
+      , '.kbDuaBaru{display:grid;grid-template-columns:1fr 1fr;gap:8px}.kbDuaBaru .kbBaru{margin-bottom:10px;font-size:15px}.kbDrvBaru{background:#7c3aed!important;border-color:#7c3aed!important;color:#fff!important}'
+      , '.kbBelum{border-color:rgba(220,76,76,.45);background:rgba(220,76,76,.09)}.kbBelum .bs{display:flex;gap:8px;align-items:center;justify-content:space-between;border-top:1px solid var(--garis);padding-top:8px;margin-top:8px}.kbBelum .bs span{min-width:0;font-weight:800;font-size:13px}.kbBelum .bs small{display:block;font-weight:600;color:var(--redup);font-size:11.5px;line-height:1.35}.kbBelum .bs button{flex:none;min-height:40px}'
+      , '.kbSink{border-radius:14px;padding:10px 12px;font-size:13px;margin-bottom:10px;line-height:1.45;border:1px solid var(--garis);background:var(--panel)}.kbSink.ok{border-color:rgba(31,174,105,.45)}.kbSink.blm{border-color:rgba(220,76,76,.45);background:rgba(220,76,76,.09)}.kbSink small{display:block;color:var(--redup);font-size:11.5px;margin-top:3px}.kbSink button{width:100%;margin-top:8px}'
+      /* karyawan-nonaktif-30nov */
+      , '.kbKartu.kbNon{filter:grayscale(1);opacity:.6}.kbKartu .lc.non{background:#6b7280;color:#fff}.kbNonBan{background:rgba(107,114,128,.14);border:1px solid rgba(107,114,128,.45);border-radius:14px;padding:10px 12px;margin-bottom:10px;font-size:13.5px;line-height:1.45}.kbNonBan small{display:block;color:var(--redup);margin-top:3px;font-size:12px}'
+      , '.kbBtnMrh{background:#dc4c4c;color:#fff;border:0;border-radius:14px;font-weight:800;font-size:15px;min-height:50px;width:100%}.kbBtnMrh:disabled{opacity:.6}.kbAlasan{display:flex;flex-wrap:wrap;gap:6px}.kbAlasan .kbChip{min-height:40px}.kbYakin{background:var(--panel);border:1px solid var(--garis);border-radius:16px;padding:12px 14px;font-size:14px;line-height:1.5}.kbYakin ul{margin:8px 0 0 18px;padding:0}.kbYakin li{margin:3px 0}.kbDua2{display:grid;grid-template-columns:1fr 1.4fr;gap:8px;margin-top:12px}'
+    ].join('');
+    document.head.appendChild(st);
+  }
+
+  /* ---------- lapis ---------- */
+  var LIHAT = null, ATUR = null, KARTU = {};
+  function lapis() {
+    if (lapisEl && !document.body.contains(lapisEl)) lapisEl = null;
+    if (!lapisEl) {
+      pasangGaya();
+      lapisEl = document.createElement('div'); lapisEl.className = 'lapis ksnLapis kryLapis'; /* 23 Nov: dulu kbLapis = kelas Kasbon -> hub.js menempel tab Gaji/Kasbon/Dokumen */ document.body.appendChild(lapisEl);
+      requestAnimationFrame(function () { lapisEl.classList.add('tampil'); });
+      lapisEl.addEventListener('click', klik); lapisEl.addEventListener('input', ketik); lapisEl.addEventListener('change', ubah); lapisEl.addEventListener('focusout', kapitalkan, true);
+    }
+    var gulir = lapisEl.querySelector('.ksnIsi'), y = gulir ? gulir.scrollTop : 0;
+    var J = { daftar: ['Khusus Fanza · Reza · Rike · Adel', 'Data karyawan'], detail: ['Data karyawan', U ? U.o.nama || U.namaSistem : 'Detail'], form: ['Data karyawan', FORM && FORM.mode === 'driver' ? (FORM.sub === 'baru' ? 'Driver baru' : 'Ubah data driver') : FORM && FORM.mode === 'baru' ? 'Karyawan baru' : 'Lengkapi data'], kartu: ['Pratinjau', 'ID card'], ekspor: ['Data karyawan', 'Ekspor'], nonaktif: ['Data karyawan', NON && NON.aksi === 'aktif' ? 'Aktifkan lagi' : 'Nonaktifkan'] }[layar]; /* karyawan-nonaktif-30nov */
+    lapisEl.innerHTML = '<div class="ksnKp"><button type="button" class="kb" data-l="kembali" aria-label="Kembali">‹</button><div class="nm">' + esc(J[0]) + '<b>' + esc(J[1]) + '</b></div><span class="sp"></span>'
+      + (layar === 'daftar' ? '<button type="button" class="kb segar' + (memuat ? ' putar' : '') + '" data-l="segar" aria-label="Muat ulang">⟳</button>' : '') + '</div>'
+      + '<div class="ksnIsi">' + (layar === 'daftar' ? isiDaftar() : layar === 'detail' ? isiDetail() : layar === 'form' ? isiForm() : layar === 'kartu' ? isiKartu() : layar === 'nonaktif' ? isiNonaktif() : isiEkspor()) + '</div>'
+      + (LIHAT ? '<div class="kbLihat" data-l="tutupLihat"><div class="ats"><b>' + esc(LIHAT.judul) + '</b><button type="button" data-l="tutupLihat" aria-label="Tutup">✕</button></div><div class="tg"><img src="' + LIHAT.src + '" alt=""></div></div>' : '') + htmlAtur();
+    var g2 = lapisEl.querySelector('.ksnIsi'); if (g2) g2.scrollTop = y;
+    if (LIHAT && window.WHL_ZOOM) WHL_ZOOM.pasang(lapisEl.querySelector('.kbLihat .tg'), LIHAT.src); /* v3.47 foto bisa di-zoom */
+    if (ATUR) pasangAtur(); if (layar === 'form') kartuForm(); if (layar === 'kartu') buatKartu();
+  }
+  function tutup() { if (!lapisEl) return; var d = lapisEl; lapisEl = null; d.classList.remove('tampil'); setTimeout(function () { d.remove(); }, 200); FORM = null; U = null; EK = null; LIHAT = null; ATUR = null; if (CTX && CTX.perbarui) CTX.perbarui(); }
+  function kembali() {
+    if (!lapisEl) return false;
+    if (LIHAT) { LIHAT = null; lapis(); return true; }
+    if (ATUR) { ATUR = null; lapis(); return true; }
+    if (layar === 'form') { layar = FORM && (FORM.mode === 'lengkapi' || FORM.sub === 'ubah') && U ? 'detail' : 'daftar'; FORM = null; lapis(); return true; }
+    if (layar === 'nonaktif') { if (NON && NON.langkah === 2 && !NON.kirim) { NON.langkah = 1; } else { layar = 'detail'; NON = null; } lapis(); return true; } /* karyawan-nonaktif-30nov */
+    if (layar === 'kartu') { layar = U ? 'detail' : 'daftar'; lapis(); return true; }
+    if (layar === 'detail' || layar === 'ekspor') { layar = 'daftar'; U = null; EK = null; lapis(); return true; }
+    tutup(); return true;
+  }
+
+  /* ---------- buka & muat ---------- */
+  function buka(ctx, awal) {
+    CTX = ctx || CTX;
+    if (!boleh()) { roti('Data karyawan khusus Pak Fanza, Reza, Rike & Adel.'); return; }
+    layar = 'daftar'; lapis(); muat(false);
+    if (!OPSI) muatOpsi();
+    if (bolehDriver() && !DOPSI) muatDriverOpsi(); /* app-tambah-driver-29nov */
+    if (awal === 'baru') setTimeout(bukaBaru, 50);
+    if (awal === 'driver') setTimeout(function () { bukaDriver('baru'); }, 50);
+    if (window.WHL_SIDIK) setTimeout(function () { window.WHL_SIDIK.otomatis(sesi(), roti); }, 1500); /* absen-foto-karyawan-baru-24nov */
+  }
+  function muatOpsi() { return panggil('pusatKbOpsi', [], 40000).then(function (h) { if (h && h.ok) OPSI = h; return OPSI; }).catch(function () { return null; }); }
+  function muat(paksa) {
+    var saya = ++urutan; memuat = true; galat = ''; if (lapisEl) lapis();
+    panggil('pusatKbDaftar', [!!paksa], 90000).then(function (h) {
+      if (saya !== urutan) return; memuat = false;
+      if (!h || !h.ok) { galat = (h && h.pesan) || 'Data karyawan belum bisa dimuat.'; if (h && h.login === false && CTX && CTX.sesiHabis) CTX.sesiHabis(); }
+      else D = h;
+      if (lapisEl && layar === 'daftar') lapis();
+    }).catch(function (e) { if (saya !== urutan) return; memuat = false; galat = (e && e.message) || 'Sinyal putus. Coba lagi.'; if (lapisEl) lapis(); });
+  }
+
+  /* ---------- DAFTAR (gaya katalog) ---------- */
+  function cocok(p) {
+    if (F.status === 'AKTIF' ? p.nonaktif : F.status === 'NONAKTIF' ? !p.nonaktif : false) return false; /* karyawan-nonaktif-30nov */
+    if (F.jenis !== 'SEMUA' && p.jenis !== F.jenis) return false;
+    if (F.divisi && p.divisi !== F.divisi) return false;
+    if (F.pt && (p.perusahaan || 'PT.WHL') !== F.pt) return false; if (F.vendorBaru && !p.vendorKimper) return false; /* kimper-app-cek-3des */
+    if (F.kurang && !p.nKurang) return false;
+    var q = F.cari.trim().toUpperCase(); if (!q) return true;
+    var rapat = function (s) { return String(s || '').toUpperCase().replace(/[\s\-]+/g, ''); }, qr = rapat(q); /* driver-resign-app-4des */
+    return [p.nama, p.id, p.kartu, p.jabatan, p.lambung].join(' ').toUpperCase().indexOf(q) >= 0 || (!!qr && [p.nama, p.id, p.kartu, p.jabatan, p.lambung].some(function (s) { return rapat(s).indexOf(qr) >= 0; }));
+  }
+  function kartu(p) {
+    var persen = Math.round(100 * (p.dari - p.nKurang) / (p.dari || 1));
+    return '<button type="button" class="kbKartu' + (p.nonaktif ? ' kbNon' : '') + '" data-l="orang:' + esc(p.id) + '"><div class="fo">' + (p.mini ? '<img src="' + esc(p.mini) + '" alt="" loading="lazy">' : '<span class="ini">' + esc(inisial(p.nama)) + '</span>')
+      + '<span class="jn' + (p.jenis === 'DRIVER' ? ' drv' : '') + '">' + (p.jenis === 'DRIVER' ? 'DRIVER' : esc(p.divisi || 'STAF')) + '</span>'
+      + (p.nonaktif ? '<span class="lc non">' + (p.resign ? 'RESIGN' : 'NONAKTIF') + '</span>' : '<span class="lc' + (p.nKurang ? ' blm' : '') + '">' + (p.nKurang ? 'Kurang ' + p.nKurang + ' data' : '✓ Lengkap') + '</span>') + (p.baru ? '<span class="br">BARU</span>' : '') + '</div>'
+      + '<div class="bw"><div class="nm">' + esc(p.nama) + '</div><div class="id">' + kvdLabelPt(p) + esc(p.id + (p.lambung ? ' · ' + p.lambung : '') + ' · ' + p.jabatan) + (p.tanpaKartu ? ' · ' + (p.perusahaan && p.perusahaan !== 'PT.WHL' ? 'vendor' : 'tanpa kartu GASPOL aktif') : '') + '</div>' /* kimper-app-cek-3des */
+      + (p.resign ? '<div class="kr">Resign ' + (p.keluar ? esc(tglID(p.keluar)) : '· tanggal tidak tercatat') + ' · tab RESIGN</div>' : p.nonaktif ? '<div class="kr">Keluar ' + esc(tglID(p.keluar) || '-') + (p.alasanKeluar ? ' · ' + esc(String(p.alasanKeluar).split(' · ')[0]) : '') + '</div>' : '<div class="kr' + (p.nKurang ? '' : ' ok') + '">' + (p.nKurang ? 'Belum ada: ' + esc(p.kurang.join(', ')) : 'Data lengkap') + '</div>')
+      + '<div class="bar"><i style="width:' + persen + '%"></i></div></div></button>';
+  }
+  function htmlGrid() {
+    if (!D) return '';
+    var L = D.orang.filter(cocok);
+    return '<div class="kbJml">' + L.length + ' orang' + (F.cari || F.divisi || F.kurang || F.jenis !== 'SEMUA' ? ' cocok' : '') + '</div>'
+      + (L.length ? '<div class="kbGrid">' + L.map(kartu).join('') + '</div>' : '<div class="kbKosong">Tidak ada yang cocok.</div>');
+  }
+  /* 23 Nov: isian yang paling banyak belum ada (dihitung dari daftar yang sudah dimuat) */
+  function ringkasKurang() {
+    if (!D || !D.orang) return '';
+    var n = {}; D.orang.forEach(function (p) { (p.kurang || []).forEach(function (k) { n[k] = (n[k] || 0) + 1; }); });
+    var L = Object.keys(n).sort(function (a, b) { return n[b] - n[a]; });
+    return L.length ? '<div class="kbRk"><b>Yang belum ada:</b> ' + L.map(function (k) { return esc(k) + ' <i>' + n[k] + '</i>'; }).join(' · ') + '</div>' : '';
+  }
+  /* kimper-app-cek-3des: perusahaan (PT WHL / vendor) - sumber DATA KIMPER; driver vendor tanpa kartu GASPOL ikut tampil */
+  function kvdNamaPt(v) { return String(v || 'PT.WHL').replace(/^PT\./, '') === 'WHL' ? 'PT WHL' : String(v).replace(/^PT\./, ''); }
+  function kvdLabelPt(p) { var v = p.perusahaan || 'PT.WHL'; return '<span style="display:inline-block;font-size:10.5px;font-weight:900;padding:0 6px;border-radius:6px;margin-right:4px;' + (v === 'PT.WHL' ? 'background:var(--panel2);color:var(--utama)' : 'background:rgba(124,58,237,.13);color:#7c3aed') + '">' + esc(kvdNamaPt(v)) + '</span>'; }
+  function kvdChipPt(Rg) {
+    var P = (Rg && Rg.perusahaan) || {}, L = Object.keys(P).sort(function (a, b) { return a === 'PT.WHL' ? -1 : b === 'PT.WHL' ? 1 : a.localeCompare(b); }); if (L.length < 2) return '';
+    var nV = D && D.orang ? D.orang.filter(function (p) { return p.vendorKimper && !p.nonaktif; }).length : 0;
+    return '<div class="kbChips"><button type="button" class="kbChip' + (!F.pt ? ' on' : '') + '" data-l="pt:">Semua perusahaan</button>' + L.map(function (v) { return '<button type="button" class="kbChip' + (F.pt === v ? ' on' : '') + '" data-l="pt:' + esc(v) + '">' + esc(kvdNamaPt(v)) + ' · ' + P[v] + '</button>'; }).join('')
+      + (nV ? '<button type="button" class="kbChip' + (F.vendorBaru ? ' on' : '') + '" data-l="vendorBaru" style="border-color:#7c3aed;color:' + (F.vendorBaru ? '#fff;background:#7c3aed' : '#7c3aed') + '">Dari DATA KIMPER · ' + nV + '</button>' : '') + '</div>';
+  }
+  function kvdInfoDetail(U) {
+    var p = D && D.orang ? D.orang.filter(function (x) { return x.id === U.id; })[0] : null; if (!p || !p.tanpaKartu) return '';
+    var vendor = p.perusahaan && p.perusahaan !== 'PT.WHL';
+    return '<div class="kbKurang" style="background:rgba(124,58,237,.08);border-color:rgba(124,58,237,.3);color:var(--teks)"><b>' + (vendor ? 'Driver vendor ' + esc(kvdNamaPt(p.perusahaan)) : 'Driver PT WHL tanpa kartu GASPOL aktif') + '</b> · sumber DATA KIMPER.<br>'
+      + (vendor ? 'Tidak ikut gaji, kasbon, absensi, kartu GASPOL, ID card WHL, login App. Rekening, BPJS, KK, foto ID card & tgl masuk tidak wajib.'
+        : '<b>Belum punya kartu driver.</b> ' + (bolehDriver() && !p.kartuLama ? '<div style="margin:8px 0"><input id="kvdLambung" class="isian" placeholder="Lambung (boleh kosong, isi belakangan)" style="width:100%;text-transform:uppercase"></div><button type="button" class="tUtama" data-l="buatKartu:' + esc(U.id) + '" style="width:100%;min-height:48px">🪪 Buatkan kartu driver</button><div style="margin-top:6px">ID tetap ' + esc(U.id) + ', nomor kartu WHL-D berikutnya. Sesudah itu bisa login / absen / gaji.</div>' : '') + 'Belum bisa login App / absen / gaji karena belum punya kartu GASPOL aktif' + (p.kartuLama ? ' (ID ini tercatat di kartu lama ' + esc(p.kartuLama) + ' yang nonaktif - cek apakah ID-nya benar)' : '') + '. Kalau sudah tidak bekerja: <b>Nonaktifkan</b>. Kalau masih aktif: ketuk <b>Buatkan kartu driver</b> di atas (jangan pakai ＋ Driver baru, nanti ID-nya dobel).') + '</div>';
+  }
+  function isiDaftar() {
+    if (!D) return memuat ? '<div class="kbKosong"><span class="putar"></span> Memuat data karyawan…</div>' : '<div class="kbKosong">' + esc(galat || 'Belum termuat.') + '<br><br><button type="button" class="tUtama" data-l="segar">Coba lagi</button></div>';
+    var Rg = D.ringkas, persen = Math.round(100 * Rg.lengkap / (Rg.total || 1)), div = Object.keys(Rg.divisi || {}).sort();
+    var h = '<div class="kbProg"><small>Kelengkapan data</small><div><b class="ag">' + Rg.lengkap + '/' + Rg.total + '</b> <small>lengkap (' + persen + '%)</small></div><div class="bar"><i style="width:' + persen + '%"></i></div>'
+      + ringkasKurang()
+      + '<div class="ket">Daftar = karyawan aktif (staf + kartu driver aktif) + driver vendor / tanpa kartu dari DATA KIMPER. Driver: BPJS &amp; KK tidak wajib. Data Kimper sudah masuk; alamat, No HP, jenis kelamin & foto KTP/SIM/ID card memang belum pernah dicatat. Lengkapi bareng-bareng: buka orangnya → <b>Lengkapi</b> → foto KTP/SIM, AI isi otomatis, cek, simpan.</div></div>'
+      + (bolehDriver() ? '<div class="kbDuaBaru"><button type="button" class="tUtama kbBaru" data-l="baru">＋ Staf baru</button><button type="button" class="tUtama kbBaru kbDrvBaru" data-l="driverBaru">＋ Driver baru</button></div>' + htmlBelumSinkron() /* app-tambah-driver-29nov */
+        : '<button type="button" class="tUtama kbBaru" data-l="baru">＋ Karyawan baru</button>')
+      + '<div class="kbCari"><input id="kbCari" class="isian" type="search" placeholder="Cari nama, ID, jabatan, lambung…" value="' + esc(F.cari) + '" autocomplete="off"></div>'
+      + '<div class="kbSeg">' + [['SEMUA', 'Semua ' + Rg.total], ['STAF', 'Staf ' + Rg.staf], ['DRIVER', 'Driver ' + Rg.driver]].map(function (x) { return '<button type="button" data-l="jenis:' + x[0] + '" class="' + (F.jenis === x[0] ? 'on' : '') + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>' + htmlStatusNon() /* karyawan-nonaktif-30nov */
+      + kvdChipPt(Rg) /* kimper-app-cek-3des */
+      + '<div class="kbChips"><button type="button" class="kbChip mrh' + (F.kurang ? ' on' : '') + '" data-l="kurang">' + (F.kurang ? '✓ ' : '') + 'Belum lengkap · ' + (Rg.total - Rg.lengkap) + '</button>'
+      + '<button type="button" class="kbChip' + (!F.divisi ? ' on' : '') + '" data-l="divisi:">Semua divisi</button>'
+      + div.map(function (d) { return '<button type="button" class="kbChip' + (F.divisi === d ? ' on' : '') + '" data-l="divisi:' + esc(d) + '">' + esc(d) + ' · ' + Rg.divisi[d] + '</button>'; }).join('') + '</div>'
+      + '<div class="kbChips">' + (window.WHL_IDCETAK && window.WHL_IDCETAK.boleh() ? '<button type="button" class="kbChip on" data-l="cetakId">🖨️ Cetak ID card</button>' : '') /* app-cetak-idcard-27nov */ + '<button type="button" class="kbChip" data-l="ekspor:idcard">🪪 Paket ID card</button><button type="button" class="kbChip" data-l="ekspor:kimper">📋 Baris DATA KIMPER</button>' + (window.WHL_KBEKS ? window.WHL_KBEKS.tombol() : '') + (window.WHL_KBMASTER ? window.WHL_KBMASTER.tombol() : '') /* master-karyawan-3des */ /* karyawan-ekspor-2des */ + '</div>';
+    return h + '<div id="kbGrid">' + htmlGrid() + '</div>';
+  }
+
+  /* ---------- DETAIL ---------- */
+  function bukaOrang(id) {
+    layar = 'detail'; U = null; uGalat = ''; uMuat = true; lapis();
+    panggil('pusatKbDetail', [id], 45000).then(function (h) {
+      uMuat = false; if (!h || !h.ok) uGalat = (h && h.pesan) || 'Data belum bisa dimuat.'; else { U = h; muatFoto(); if (U.jenis === 'DRIVER' && bolehDriver()) muatDriverInfo(U.id); /* app-tambah-driver-29nov */ }
+      if (lapisEl && layar === 'detail') lapis();
+    }).catch(function (e) { uMuat = false; uGalat = (e && e.message) || 'Sinyal putus.'; if (lapisEl) lapis(); });
+  }
+  function muatFoto() {
+    if (!U) return; var id = U.id;
+    ['ID', 'KTP', 'SIM'].forEach(function (j) {
+      var k = { ID: 'id', KTP: 'ktp', SIM: 'sim' }[j], kk = id + '|' + j;
+      if (U.foto[k] !== 'ada' || FOTO[kk]) return; FOTO[kk] = 'memuat';
+      panggil('pusatKbFoto', [id, j], 45000).then(function (h) { if (h && h.ok) { FOTO[kk] = 'data:' + h.mime + ';base64,' + h.b64; if (lapisEl && U && U.id === id && (layar === 'detail' || layar === 'kartu')) lapis(); } else delete FOTO[kk]; }).catch(function () { delete FOTO[kk]; });
+    });
+  }
+  function fotoSrc(id, j) { var v = FOTO[id + '|' + j]; return v && v !== 'memuat' ? v : ''; }
+  function baris(lbl, v) { return '<div class="kbRow"><span>' + esc(lbl) + '</span>' + (v ? '<b>' + esc(v) + '</b>' : '<b class="kos">belum diisi</b>') + '</div>'; }
+  function isiDetail() {
+    if (!U) return uMuat ? '<div class="kbKosong"><span class="putar"></span> Memuat…</div>' : '<div class="kbKosong">' + esc(uGalat) + '</div>';
+    var o = U.o, pf = fotoSrc(U.id, 'ID');
+    var h = '<div class="kbAtas"><div class="pp">' + (pf ? '<img src="' + pf + '" alt="">' : esc(inisial(o.nama || U.namaSistem))) + '</div><div style="min-width:0"><h1>' + esc(o.nama || U.namaSistem) + '</h1><div class="sub">' + esc(U.id + (U.kartu && U.kartu !== U.id ? ' · kartu ' + U.kartu : '')) + '</div>'
+      + '<div class="kbTags"><span class="kbTag">' + esc(U.jenis) + '</span>' + (U.lambung ? '<span class="kbTag">' + esc(U.lambung) + '</span>' : '') + (U.baru ? '<span class="kbTag">Dari app</span>' : '') + '<span class="kbTag ' + (U.kurang.length ? 'blm' : 'ok') + '">' + (U.kurang.length ? 'Kurang ' + U.kurang.length : '✓ Lengkap') + '</span></div></div></div>';
+    if (U.kurang.length) h += '<div class="kbKurang"><b>Yang masih kurang:</b> ' + esc(U.kurang.join(', ')) + '</div>';
+    h += kvdInfoDetail(U); /* kimper-app-cek-3des */
+    if (window.WHL_BPJS) h += window.WHL_BPJS.kartu(sesi(), U.id); /* bpjs-karyawan-1des: BPJS orang ini (server: khusus Fanza/Reza/Rike) */
+    h += htmlDriverInfo(); /* app-tambah-driver-29nov */
+    h += htmlNonaktifInfo(); /* karyawan-nonaktif-30nov */
+    if (!U.nonaktif) h += '<div class="kbAksi" style="margin-top:0"><button type="button" class="tUtama" data-l="lengkapi">📷 Lengkapi</button><button type="button" class="kbBtn2" data-l="kartu">🪪 ID card jadi</button></div>';
+    h += '<div class="kbH2">Dokumen</div><div class="kbDok">' + [['ID', 'Foto ID card'], ['KTP', 'KTP'], ['SIM', 'SIM']].map(function (x) {
+      var k = { ID: 'id', KTP: 'ktp', SIM: 'sim' }[x[0]], s = fotoSrc(U.id, x[0]);
+      return '<button type="button" data-l="' + (s ? 'lihat:' + x[0] : 'lengkapi') + '">' + (s ? '<img src="' + s + '" alt="">' : U.foto[k] === 'KARTU' ? 'Foto kartu GASPOL' : U.foto[k] ? 'Memuat…' : '＋ ' + x[1]) + '<i>' + x[1] + '</i></button>';
+    }).join('') + '</div>';
+    h += '<div class="kbH2">Identitas</div><div class="kartu">' + baris('Jabatan', o.jabatan) + baris('Divisi', o.divisi) + baris('Tgl masuk', tglID(o.tglMasuk)) + baris('No HP', o.hp) + baris('Vendor', o.vendor) + baris('No KOP', o.kop) + baris('Employee ID', o.hrId) + baris('Nama ibu kandung', o.ibu) + '</div>'; /* master-karyawan-3des */
+    h += '<div class="kbH2">KTP</div><div class="kartu">' + baris('NIK KTP', o.nikKtp) + baris('Nama di KTP', o.nama) + baris('Tempat, tgl lahir', [o.tempatLahir, tglID(o.tglLahir)].filter(Boolean).join(', ')) + baris('Jenis kelamin', o.jk) + baris('Agama', o.agama) + baris('Alamat', o.alamat) + '</div>';
+    h += '<div class="kbH2">SIM</div><div class="kartu">' + baris('No SIM', o.noSim) + baris('Golongan', o.golSim) + baris('Berlaku s/d', tglID(o.simBerlaku)) + '</div>';
+    h += '<div class="kbH2">KK & Rekening</div><div class="kartu">' + baris('No KK', o.noKk) + baris('Bank', 'BCA') + baris('No rekening', o.noRek) + baris('Nama rekening', o.namaRek) + '</div>'; /* kk-rekening-2des */
+    h += htmlTombolNon(); /* karyawan-nonaktif-30nov */
+    if (o.diubah) h += '<div class="kbJml" style="margin-top:10px">Terakhir diubah ' + esc(o.diubah + (o.diubahOleh ? ' oleh ' + o.diubahOleh : '')) + (o.cetak ? ' · ID card diekspor ' + esc(o.cetak) : '') + '</div>';
+    return h;
+  }
+
+  /* ---------- FORM (baru / lengkapi) ---------- */
+  var ISIAN = ['ibu', 'hrId', /* master-karyawan-3des */ 'noKk', 'noRek', 'namaRek', /* kk-rekening-2des */ 'nama', 'panggilan', 'jabatan', 'nikKtp', 'tempatLahir', 'tglLahir', 'jk', 'agama', 'golDarah', 'kawin', 'alamat', 'hp', 'tglMasuk', 'noSim', 'golSim', 'simBerlaku', 'vendor', 'kop', 'kopBerlaku', 'catatan'];
+  function bukaBaru() {
+    FORM = { mode: 'baru', isi: { tglMasuk: (OPSI && OPSI.hariIni) || '', vendor: 'PT.WHL' }, ai: {}, foto: {}, prev: {}, proses: {}, st: {}, mini: '', orangBeda: false, kirim: false, galat: '' };
+    layar = 'form'; lapis(); if (!OPSI) muatOpsi().then(function () { if (FORM && !FORM.isi.tglMasuk && OPSI) FORM.isi.tglMasuk = OPSI.hariIni; if (lapisEl && layar === 'form') lapis(); });
+  }
+  function bukaLengkapi() {
+    if (!U) return; var isi = {}; ISIAN.forEach(function (k) { isi[k] = U.o[k] || ''; }); if (!isi.nama) isi.nama = U.namaSistem; if (!isi.namaRek) isi.namaRek = isi.nama; /* kk-rekening-2des */
+    FORM = { mode: 'lengkapi', id: U.id, jenis: U.jenis, bolehIdentitas: U.bolehIdentitas, isi: isi, ai: {}, foto: {}, prev: {}, proses: {}, st: {}, mini: '', kirim: false, galat: '' };
+    ['ID', 'KTP', 'SIM'].forEach(function (j) { var s = fotoSrc(U.id, j); if (s) FORM.prev[j] = s; });
+    layar = 'form'; lapis(); if (!OPSI) muatOpsi().then(function () { if (lapisEl && layar === 'form') lapis(); });
+  }
+  function inp(k, lbl, o) {
+    o = o || {}; var v = FORM.isi[k] || '', ai = FORM.ai[k] ? '<span class="ai">AI</span>' : '', w = o.wajib ? ' <span class="wajib">*</span>' : '';
+    var atr = ' id="kbF_' + k + '" data-k="' + k + '"' + (o.dis ? ' disabled' : '') + (o.max ? ' maxlength="' + o.max + '"' : '') + (o.list ? ' list="' + o.list + '"' : ''); /* app-tambah-driver-29nov: datalist lambung */
+    if (o.pilih) return '<label for="kbF_' + k + '">' + esc(lbl) + w + ai + '</label><select class="isian"' + atr + '><option value="">— pilih —</option>' + o.pilih.map(function (p) { return '<option' + (p === v ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + (v && o.pilih.indexOf(v) < 0 ? '<option selected>' + esc(v) + '</option>' : '') + '</select>';
+    if (o.panjang) return '<label for="kbF_' + k + '">' + esc(lbl) + w + ai + '</label><textarea class="isian kapital" rows="3"' + atr + '>' + esc(v) + '</textarea>';
+    return '<label for="kbF_' + k + '">' + esc(lbl) + w + ai + '</label><input class="isian' + (o.tipe ? '' : ' kapital') + '" type="' + (o.tipe || 'text') + '"' + (o.num ? ' inputmode="numeric"' : '') + atr + ' value="' + esc(v) + '" autocomplete="off" autocapitalize="characters">';
+  }
+  function kotakUnggah(j, judul, ket) {
+    var p = FORM.prev[j], pr = FORM.proses[j], st = FORM.st[j];
+    return '<div class="kbUp"><h3>' + judul + '</h3><div class="kc">' + ket + '</div>'
+      + '<div class="tb"><label class="kbBtn2">📷 Kamera<input type="file" accept="image/*" capture="environment" data-f="' + j + '" hidden></label><label class="kbBtn2">🖼️ Galeri<input type="file" accept="image/*" data-f="' + j + '" hidden></label></div>'
+      + (p ? '<div class="prev"><img src="' + p + '" alt="Foto ' + j + '"></div>' : '')
+      + (pr ? '<div class="st blm"><span class="putar"></span> ' + (j === 'ID' ? 'Mengunggah…' : 'Mengunggah & AI membaca… (±10–30 dtk)') + '</div>' : st ? '<div class="st ' + st[0] + '">' + esc(st[1]) + '</div>' : '') + '</div>';
+  }
+  /* ---------- v3.47: FOTO WAJAH -> ID card otomatis ---------- */
+  function statusFoto(j) { var pr = FORM.proses[j], st = FORM.st[j]; return pr ? '<div class="st blm"><span class="putar"></span> Mengunggah…</div>' : st ? '<div class="st ' + st[0] + '">' + esc(st[1]) + '</div>' : ''; }
+  function kotakWajah() {
+    var p = FORM.prev.ID, ada = !!window.WHL_IDCARD;
+    if (!ada) return kotakUnggah('ID', '3. Foto ID card', 'Format ID card: <b>latar putih, seragam hitam</b>, badan tegak, wajah jelas.');
+    return '<div class="kbUp"><h3>3. Foto wajah → ID card jadi otomatis</h3><div class="kc">Cukup foto wajah / setengah badan, <b>latar apa saja</b>. App memotong foto & memutihkan latarnya (wajah & baju tidak diubah), lalu kartu ID card resmi (nama, jabatan, ID, QR) dibuat otomatis.</div>'
+      + '<div class="tb"><label class="kbBtn2">📷 Kamera<input type="file" accept="image/*" capture="environment" data-f="WAJAH" hidden></label><label class="kbBtn2">🖼️ Galeri<input type="file" accept="image/*" data-f="WAJAH" hidden></label></div>'
+      + (p ? '<div class="kbKartuMini"><img id="kbKartuForm" src="' + (FORM.kartuSrc || p) + '" alt="Kartu ID card"></div>' : '') + statusFoto('ID')
+      + '<label class="kbIdJadi">Sudah punya foto ID card jadi (latar putih)? <u>Unggah langsung</u><input type="file" accept="image/*" data-f="ID" hidden></label></div>';
+  }
+  function kartuForm() {
+    if (!FORM || !FORM.prev.ID || !window.WHL_IDCARD) return;
+    var form = FORM, p = form.prev.ID, drv = form.mode === 'driver', jab = drv ? 'DRIVER' : form.isi.jabatan || (U && U.o && U.o.jabatan) || '', id = form.id || (drv ? (DOPSI && DOPSI.idBerikut) || 'WHL-04???' : (OPSI && OPSI.idBerikut)) || 'WHL-01???'; /* app-tambah-driver-29nov */
+    var key = [id, form.isi.nama, jab, p.length, p.slice(-24)].join('|'); if (form.kartuKey === key) return; form.kartuKey = key;
+    WHL_IDCARD.kartu({ id: id, nama: form.isi.nama || '', jabatan: jab, jenis: drv ? 'DRIVER' : 'STAF', kartu: drv ? (form.id ? (U && U.id === form.id && U.kartu) || '' : (DOPSI && DOPSI.kartuBerikut) || '') : '' }, p).then(function (r) { /* idcard-gaspol-3des */
+      if (FORM !== form || form.kartuKey !== key) return; form.kartuSrc = r.depan; var im = lapisEl && lapisEl.querySelector('#kbKartuForm'); if (im) im.src = r.depan;
+    }).catch(function () { /* pratinjau saja */ });
+  }
+  function sumberAtur() { return ATUR ? (ATUR.putih && ATUR.info.putih ? ATUR.info.putih : ATUR.info.asli) : null; }
+  function htmlAtur() {
+    if (!ATUR) return ''; var bisaPutih = !!ATUR.info.putih;
+    return '<div class="kbAtur"><div class="ats"><button type="button" data-l="tutupAtur" aria-label="Batal">✕</button><b>Atur foto ID card</b></div><div class="isi">'
+      + '<div class="bk"><canvas id="kbAturKv" width="752" height="936"></canvas></div>'
+      + '<div class="tip">Geser & cubit 2 jari supaya pas: <b>kepala di atas, bahu kelihatan</b>. Foto cuma dipotong' + (bisaPutih ? ' & latarnya diputihkan' : '') + ', wajah & baju tidak diubah.</div>'
+      + '<div class="tbl"><button type="button" data-l="aturZoom:-" aria-label="Perkecil">−</button><button type="button" data-l="aturZoom:+" aria-label="Perbesar">+</button><button type="button" data-l="aturZoom:0">⟲ Otomatis</button></div>'
+      + (bisaPutih ? '<label class="kbCent"><input type="checkbox" id="kbAturPutih"' + (ATUR.putih ? ' checked' : '') + '> Latar putih</label>' : '<div class="tip">Latar terlalu ramai untuk diputihkan otomatis. Tetap bisa dipakai, atau foto ulang di depan dinding polos.</div>')
+      + '<button type="button" class="tUtama" data-l="pakaiAtur">✓ Pakai foto ini</button></div></div>';
+  }
+  function gambarAtur() { var cv = lapisEl && lapisEl.querySelector('#kbAturKv'), s = sumberAtur(); if (!cv || !s) return; WHL_IDCARD.gambarBingkai(cv.getContext('2d'), cv.width, cv.height, s, ATUR.at); }
+  function pasangAtur() {
+    var cv = lapisEl.querySelector('#kbAturKv'); if (!cv) return;
+    WHL_IDCARD.pasangEditor(cv, function () { return ATUR ? { at: ATUR.at, sumber: sumberAtur() } : null; }, gambarAtur); gambarAtur();
+  }
+  function bukaAtur(form, f) {
+    bacaFile(f).then(function (a) { return kecilkan(a, 1600, 0.92); }).then(WHL_IDCARD.muat).then(function (im) {
+      if (FORM !== form) return; var info = WHL_IDCARD.siapkan(im);
+      ATUR = { form: form, info: info, putih: !!(info.putih && info.sarankanPutih) }; ATUR.at = WHL_IDCARD.aturAwal(info); lapis();
+    }).catch(function (e) { roti((e && e.message) || 'Foto tidak bisa dibaca.'); });
+  }
+  function pakaiAtur() {
+    if (!ATUR) return; var A = ATUR, form = A.form, besar; ATUR = null;
+    try { besar = WHL_IDCARD.potret(A.putih && A.info.putih ? A.info.putih : A.info.asli, A.at); } catch (e) { roti('Foto gagal diproses.'); lapis(); return; }
+    kirimFoto(form, 'ID', Promise.all([besar, kecilkan(besar, 120, 0.6, true)]));
+  }
+  function buatKartu() {
+    if (!U || !window.WHL_IDCARD) return; var id = U.id, o = U.o, f = fotoSrc(id, 'ID');
+    if (U.foto.id === 'ada' && !f) return; /* foto masih dimuat: muatFoto memanggil lapis lagi */
+    var qd = D && D.orang ? D.orang.filter(function (x) { return x.id === id; })[0] : null, jenisK = U.jenis === 'DRIVER' && !U.kartu && qd && qd.perusahaan && qd.perusahaan !== 'PT.WHL' ? 'VENDOR' : U.jenis; /* idcard-gaspol-3des */ /* driver vendor tanpa kartu GASPOL: tidak diubah */
+    var key = [f.length, f.slice(-24), o.nama || U.namaSistem, o.jabatan, jenisK, U.kartu || ''].join('|'); if (KARTU[id] && KARTU[id].key === key) return;
+    KARTU[id] = { key: key };
+    WHL_IDCARD.kartu({ id: id, nama: o.nama || U.namaSistem, jabatan: o.jabatan || '', jenis: jenisK, kartu: U.kartu || '' }, f).then(function (r) { /* idcard-gaspol-3des */
+      if (!KARTU[id] || KARTU[id].key !== key) return; KARTU[id] = { key: key, depan: r.depan, belakang: r.belakang };
+      if (lapisEl && layar === 'kartu' && U && U.id === id) lapis();
+    }).catch(function () { delete KARTU[id]; roti('Kartu gagal dibuat.'); });
+  }
+  function simpanKartu(sisi) {
+    var k = U && KARTU[U.id]; if (!k || !k[sisi]) return;
+    var nama = U.id + ' - ' + String(U.o.nama || U.namaSistem || '').toUpperCase() + ' - ' + (sisi === 'depan' ? 'DEPAN' : 'BELAKANG') + '.png', b64 = k[sisi].split(',')[1];
+    if (window.WHL_BERKAS && window.WHL_BERKAS.buka) { window.WHL_BERKAS.buka(nama, b64, 'image/png').then(function () { roti('Kartu disimpan.'); }, function (e) { roti((e && e.message) || 'Gagal menyimpan.'); }); return; }
+    var a = document.createElement('a'); a.href = k[sisi]; a.download = nama; document.body.appendChild(a); a.click(); a.remove();
+  }
+  function isiForm() {
+    if (!FORM) return '';
+    if (FORM.mode === 'driver') return isiFormDriver(); /* app-tambah-driver-29nov */
+    var baru = FORM.mode === 'baru', idn = baru || FORM.bolehIdentitas, J = OPSI ? OPSI.jabatan.map(function (x) { return x.j; }) : ['TYREMAN', 'MEKANIK MAINTENANCE'];
+    var h = '<div class="kbF">';
+    h += baru ? '<div class="kbIdBaru">ID karyawan dibuat <b>otomatis</b> saat Simpan' + (OPSI && OPSI.idBerikut ? ' (perkiraan <b>' + esc(OPSI.idBerikut) + '</b>)' : '') + '. Tidak perlu diketik.' + (OPSI && OPSI.empBerikut ? ' Employee ID HR juga otomatis (perkiraan <b>' + esc(OPSI.empBerikut) + '</b>) kalau kotaknya dikosongkan.' : '') + '</div>' /* empid-otomatis-foto-staf-7des */
+      : '<div class="kbIdBaru">Melengkapi <b>' + esc(FORM.id) + '</b>' + (idn ? '' : ' · nama & jabatan di sistem tidak diubah dari sini') + '</div>';
+    h += kotakUnggah('KTP', '1. Foto KTP', 'Foto KTP lurus, terang, tidak silau. AI ' + (OPSI && OPSI.ai ? '(' + esc(OPSI.ai) + ') ' : '') + 'mengisi NIK, nama, lahir, alamat. Cek lagi sebelum simpan.');
+    h += kotakUnggah('SIM', '2. Foto SIM' + (FORM.jenis === 'DRIVER' ? ' <span class="wajib">*</span>' : ' (kalau ada)'), 'No SIM, golongan, dan masa berlaku terisi otomatis.');
+    h += kotakWajah();
+    h += kotakUnggah('KK', '4. Foto KK', 'Foto Kartu Keluarga lurus & terang. AI ' + (OPSI && OPSI.ai ? '(' + esc(OPSI.ai) + ') ' : '') + 'mengisi No KK. Cek lagi sebelum simpan.'); /* kk-rekening-2des */
+    h += '<div class="kbH2">Isian (bisa dikoreksi)</div>';
+    h += inp('nama', 'Nama lengkap (sesuai KTP)', { wajib: baru, dis: !idn && false, max: 60 });
+    if (idn) h += inp('jabatan', 'Jabatan / divisi', { wajib: true, pilih: J });
+    h += inp('panggilan', 'Nama panggilan', { max: 30 });
+    h += '<div class="dua"><div>' + inp('hp', 'No HP (manual)', { wajib: baru, tipe: 'tel', num: true, max: 16 }) + '</div><div>' + inp('tglMasuk', 'Tgl masuk kerja (manual)', { wajib: baru, tipe: 'date' }) + '</div></div>';
+    h += inp('nikKtp', 'NIK KTP (16 angka)', { tipe: 'text', num: true, max: 16 });
+    h += inp('noKk', 'No KK (16 angka)', { tipe: 'text', num: true, max: 16 }); /* kk-rekening-2des */
+    h += '<div class="dua"><div>' + inp('ibu', 'Nama ibu kandung', { max: 60 }) + '</div><div>' + inp('hrId', FORM.mode === 'baru' ? 'Employee ID HR (kosongkan = otomatis' + (OPSI && OPSI.empBerikut ? ' ' + OPSI.empBerikut : '') + ')' : 'Employee ID HR (contoh 2026-040, magang 2026-011-M)', { max: 12 }) + '</div></div>'; /* master-karyawan-3des */
+    h += '<div class="dua"><div>' + inp('tempatLahir', 'Tempat lahir', { max: 40 }) + '</div><div>' + inp('tglLahir', 'Tgl lahir', { tipe: 'date' }) + '</div></div>';
+    h += '<div class="dua"><div>' + inp('jk', 'Jenis kelamin', { pilih: ['LAKI-LAKI', 'PEREMPUAN'] }) + '</div><div>' + inp('agama', 'Agama', { pilih: ['ISLAM', 'KRISTEN', 'KATOLIK', 'HINDU', 'BUDDHA', 'KONGHUCU'] }) + '</div></div>';
+    h += inp('alamat', 'Alamat (sesuai KTP)', { panjang: true });
+    h += '<div class="dua"><div>' + inp('noSim', 'No SIM', { max: 20 }) + '</div><div>' + inp('golSim', 'Gol SIM', { pilih: ['A', 'B1', 'B1 UMUM', 'B2', 'B2 UMUM', 'C'] }) + '</div></div>';
+    h += inp('simBerlaku', 'SIM berlaku s/d', { tipe: 'date' });
+    h += '<div class="dua"><div>' + inp('vendor', 'Vendor', { max: 30 }) + '</div><div>' + inp('kop', 'No KOP (kalau ada)', { max: 40 }) + '</div></div>';
+    if (FORM.isi.kop) h += inp('kopBerlaku', 'KOP berlaku s/d', { tipe: 'date' });
+    h += '<div class="kbH2">Rekening Bank</div><label>Bank</label><input class="isian" type="text" value="BCA" disabled aria-readonly="true" style="font-weight:800">'
+      + inp('noRek', 'No rekening BCA (10 angka)', { wajib: true, tipe: 'text', num: true, max: 10 }) + inp('namaRek', 'Nama pemilik rekening', { max: 60 }); /* kk-rekening-2des: bank selalu BCA */
+    h += inp('catatan', 'Catatan (boleh kosong)', { max: 200 });
+    if (baru && FORM.namaSama) h += '<label class="kbCent"><input type="checkbox" id="kbOrangBeda"' + (FORM.orangBeda ? ' checked' : '') + '> Orang berbeda (nama sama dengan karyawan lain)</label>';
+    if (FORM.galat) h += '<div class="kbGalat">' + esc(FORM.galat) + '</div>';
+    var sibuk = FORM.kirim || Object.keys(FORM.proses).some(function (k) { return FORM.proses[k]; });
+    h += '<div class="kbSimpan"><button type="button" class="tUtama" data-l="simpan"' + (sibuk ? ' disabled' : '') + ' style="width:100%;min-height:52px;margin:0">' + (FORM.kirim ? 'Menyimpan…' : baru ? 'Simpan & buat ID' : 'Simpan') + '</button></div></div>';
+    return h;
+  }
+  /* kompres: tunggu gambar selesai dimuat (pelajaran foto nota putih 16 Nov) */
+  function kecilkan(src, maks, q, persegi) {
+    return new Promise(function (ok, gagal) {
+      var im = new Image();
+      im.onload = function () {
+        try {
+          var w = im.naturalWidth, hh = im.naturalHeight, sx = 0, sy = 0, sw = w, sh = hh;
+          if (persegi) { var s0 = Math.min(w, hh); sx = (w - s0) / 2; sy = Math.max(0, (hh - s0) * 0.25); sw = sh = s0; }
+          var s = Math.min(1, maks / Math.max(sw, sh)), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(sw * s)); c.height = Math.max(1, Math.round(sh * s));
+          var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, sx, sy, sw, sh, 0, 0, c.width, c.height);
+          ok(c.toDataURL('image/jpeg', q));
+        } catch (e) { gagal(e); }
+      };
+      im.onerror = function () { gagal(new Error('Foto tidak bisa dibaca. Coba foto lain.')); };
+      im.src = src;
+    });
+  }
+  function bacaFile(f) { return new Promise(function (ok, gagal) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = function () { gagal(new Error('File tidak bisa dibaca.')); }; r.readAsDataURL(f); }); }
+  function ubah(ev) {
+    var t = ev.target; if (!t) return;
+    if (t.id === 'kbOrangBeda' && FORM) { FORM.orangBeda = !!t.checked; return; }
+    if (t.id === 'kbAturPutih' && ATUR) { ATUR.putih = !!t.checked; gambarAtur(); return; }
+    if (t.getAttribute('data-k') && FORM) { FORM.isi[t.getAttribute('data-k')] = t.value; delete FORM.ai[t.getAttribute('data-k')]; if (t.getAttribute('data-k') === 'kop') lapis(); kartuForm(); return; }
+    var j = t.getAttribute('data-f'); if (!j || !FORM) return;
+    var f = t.files && t.files[0]; t.value = ''; if (!f) return;
+    if (!/^image\//.test(f.type || 'image/')) { roti('Pilih file foto.'); return; }
+    var form = FORM;
+    if (j === 'WAJAH') { if (window.WHL_IDCARD) bukaAtur(form, f); return; }
+    kirimFoto(form, j, bacaFile(f).then(function (asli) {
+      return Promise.all([kecilkan(asli, 1600, 0.85), j === 'ID' ? kecilkan(asli, 120, 0.6, true) : Promise.resolve('')]);
+    }));
+  }
+  function kirimFoto(form, j, janji) {
+    form.proses[j] = true; form.st[j] = null; form.galat = ''; if (lapisEl && FORM === form) lapis();
+    janji.then(function (hs) {
+      form.prev[j] = hs[0]; if (j === 'ID') form.mini = hs[1]; if (lapisEl && FORM === form) lapis();
+      return panggil(form.mode === 'driver' ? 'pusatKbDriverUnggah' : 'pusatKbUnggah', [{ jenis: j, /* app-tambah-driver-29nov */ mime: 'image/jpeg', b64: hs[0].split(',')[1], baca: j !== 'ID' }], 120000);
+    }).then(function (h) {
+      form.proses[j] = false;
+      if (!h || !h.ok) { form.st[j] = ['mrh', (h && h.pesan) || 'Gagal mengunggah.']; }
+      else {
+        form.foto[j.toLowerCase()] = h.fileId;
+        var n = 0;
+        if (h.baca) Object.keys(h.baca).forEach(function (k) { if (k.charAt(0) === '_' || !h.baca[k] || ISIAN.indexOf(k) < 0) return; if (k === 'nama' && form.mode === 'lengkapi' && !form.bolehIdentitas && form.isi.nama && j === 'SIM') return; if (!form.isi[k] || form.ai[k] || k === 'nikKtp' || k === 'noSim') { if (form.isi[k] !== h.baca[k]) n++; form.isi[k] = h.baca[k]; form.ai[k] = 1; } });
+        form.st[j] = [h.baca ? 'ok' : j === 'ID' ? 'ok' : 'blm', j === 'ID' ? '✓ Foto tersimpan.' : h.baca ? '✓ ' + (h.pesanAi || 'Terbaca.') + ' ' + n + ' isian diisi AI.' + (h.baca._cek ? ' ' + h.baca._cek : '') + (h.baca._catatan ? ' (' + h.baca._catatan + ')' : '') : '✓ Foto tersimpan. ' + (h.pesanAi || 'Isi manual.')];
+        if (R.getar) R.getar('sukses');
+      }
+      if (lapisEl && FORM === form) lapis();
+    }).catch(function (e) { form.proses[j] = false; form.st[j] = ['mrh', (e && e.message) || 'Sinyal putus, coba lagi.']; if (lapisEl && FORM === form) lapis(); });
+  }
+  function ketik(ev) {
+    var t = ev.target; if (!t) return;
+    if (t.id === 'kbCari') { F.cari = t.value; var g = lapisEl.querySelector('#kbGrid'); if (g) g.innerHTML = htmlGrid(); return; }
+    var k = t.getAttribute('data-k'); if (k && FORM) { FORM.isi[k] = t.value; delete FORM.ai[k]; }
+  }
+  /* kapital dibuat saat keluar kolom (BUKAN tiap ketikan: keyboard HP menghapus teks) */
+  function kapitalkan(ev) { var t = ev.target; if (!t || !t.classList || !t.classList.contains('kapital') || !FORM) return; var v = String(t.value || '').toUpperCase(); if (v !== t.value) t.value = v; var k = t.getAttribute('data-k'); if (k) FORM.isi[k] = v; }
+  function simpan() {
+    if (!FORM || FORM.kirim) return;
+    if (FORM.mode === 'driver') { simpanDriver(); return; } /* app-tambah-driver-29nov */
+    var form = FORM, isi = {};
+    ISIAN.forEach(function (k) { var v = String(form.isi[k] == null ? '' : form.isi[k]).trim(); isi[k] = /^(tglLahir|tglMasuk|simBerlaku|kopBerlaku|hp|nikKtp)$/.test(k) ? v : v.toUpperCase(); });
+    if (form.mode === 'lengkapi' && !form.bolehIdentitas) delete isi.jabatan;
+    var kurang = [];
+    if (form.mode === 'baru') { if (isi.nama.length < 3) kurang.push('Nama lengkap'); if (!isi.jabatan) kurang.push('Jabatan'); if (!isi.hp) kurang.push('No HP'); if (!isi.tglMasuk) kurang.push('Tgl masuk'); }
+    isi.noKk = isi.noKk.replace(/\D/g, ''); isi.noRek = isi.noRek.replace(/\D/g, ''); if (!isi.namaRek) isi.namaRek = isi.nama; /* kk-rekening-2des */
+    if (isi.noKk && isi.noKk.length !== 16) kurang.push('No KK harus 16 angka'); if (!isi.noRek) kurang.push('No rekening BCA'); else if (isi.noRek.length !== 10) kurang.push('No rekening BCA harus 10 angka');
+    if (isi.nikKtp && isi.nikKtp.replace(/\D/g, '').length !== 16) kurang.push('NIK KTP harus 16 angka');
+    if (kurang.length) { form.galat = 'Belum lengkap: ' + kurang.join(', ') + '.'; lapis(); return; }
+    form.kirim = true; form.galat = ''; lapis();
+    panggil('pusatKbSimpan', [{ mode: form.mode, id: form.id || '', isi: isi, foto: form.foto, mini: form.mini, orangBeda: !!form.orangBeda }], 90000).then(function (h) {
+      form.kirim = false;
+      if (!h || !h.ok) { form.galat = (h && h.pesan) || 'Gagal simpan.'; if (h && h.namaSama) form.namaSama = true; if (h && h.login === false && CTX && CTX.sesiHabis) CTX.sesiHabis(); if (lapisEl && FORM === form) lapis(); return; }
+      if (R.bunyi) R.bunyi('sukses'); roti(h.pesan + (h.kurang && h.kurang.length ? ' Masih kurang: ' + h.kurang.join(', ') + '.' : ''));
+      Object.keys(FOTO).forEach(function (k) { if (k.indexOf(h.id + '|') === 0) delete FOTO[k]; });
+      if (window.WHL_SIDIK && form.foto && form.foto.id && form.prev && form.prev.ID) window.WHL_SIDIK.setelahSimpan(sesi(), h.id, form.prev.ID, form.foto.id, roti); /* absen-foto-karyawan-baru-24nov */
+      FORM = null; OPSI = null; muatOpsi(); muat(false); bukaOrang(h.id);
+    }).catch(function (e) { form.kirim = false; form.galat = (e && e.message) || 'Sinyal putus. Data belum tersimpan, coba lagi.'; if (lapisEl && FORM === form) lapis(); });
+  }
+
+  /* ---------- pratinjau ID card (tampilan saja; kartu cetak tetap dari skrip IDCardWHL) ---------- */
+  function isiKartu() {
+    if (!U) return '';
+    if (window.WHL_IDCARD) {
+      var k = KARTU[U.id], f0 = fotoSrc(U.id, 'ID'), h0 = '<div class="kbKartuJadi">' + (k && k.depan ? '<img src="' + k.depan + '" alt="ID card depan" data-l="lihatKartu:depan"><img src="' + k.belakang + '" alt="ID card belakang" data-l="lihatKartu:belakang">' : '<div class="kbKosong"><span class="putar"></span> Membuat kartu…</div>') + '</div>';
+      if (k && k.depan) h0 += '<div class="kbAksi"><button type="button" class="kbBtn2" data-l="simpanKartu:depan">⬇️ Simpan depan</button><button type="button" class="kbBtn2" data-l="simpanKartu:belakang">⬇️ Simpan belakang</button></div>';
+      h0 += '<div class="kbAksi"><button type="button" class="tUtama" data-l="lengkapi" style="grid-column:1/-1">📷 ' + (f0 ? 'Ganti foto wajah' : 'Ambil foto wajah') + '</button></div>';
+      if (!f0) h0 += '<div class="kbKurang" style="margin-top:10px">' + (U.foto.id === 'KARTU' ? 'Foto dari kartu GASPOL belum bisa dipakai di sini.' : U.foto.id ? 'Foto ID card sedang dimuat…' : 'Foto ID card belum ada.') + ' Tekan <b>Ambil foto wajah</b>: cukup foto wajah, kartu jadi otomatis.</div>';
+      return h0 + '<div class="kbJml" style="text-align:center;margin-top:10px">Kartu dibuat otomatis dari data + foto (desain resmi WHL, QR ke profil ' + esc(U.id) + '). Ketuk kartu untuk memperbesar. Cetak banyak sekaligus tetap bisa lewat Ekspor → Paket ID card.</div>';
+    }
+    var o = U.o, f = fotoSrc(U.id, 'ID'), jab = o.jabatan || '-';
+    return '<div class="kbIdc"><div class="ka">PT. WHALE HOLDER LOGISTIC<small>COAL HAULING · MINING LOGISTICS</small></div><div class="kbPita">KARTU IDENTITAS KARYAWAN</div><div class="fo">' + (f ? '<img src="' + f + '" alt="">' : esc(inisial(o.nama || U.namaSistem))) + '</div>'
+      + '<div class="nm">' + esc(o.nama || U.namaSistem) + '</div><div class="jb">' + esc(jab) + '</div><div class="nk">NIK KARYAWAN</div><div class="id">' + esc(U.id) + '</div></div>'
+      + '<div class="kbJml" style="text-align:center">Pratinjau sederhana. Kartu cetak (depan + QR profil di belakang) dibuat dari menu Ekspor → Paket ID card lalu skrip IDCardWHL di laptop.</div>'
+      + (f ? '' : '<div class="kbKurang">Foto ID card belum ada. Tekan Lengkapi → 3. Foto ID card.</div>');
+  }
+
+  /* ---------- EKSPOR ---------- */
+  function bukaEkspor(jenis) { layar = 'ekspor'; EK = { jenis: jenis, semua: false, tandai: true, hasil: null, galat: '' }; lapis(); }
+  function jalankanEkspor() {
+    if (!EK || ekMuat) return; ekMuat = true; EK.galat = ''; EK.hasil = null; lapis();
+    var e = EK;
+    panggil('pusatKbEkspor', [{ jenis: e.jenis, semua: e.semua, tandai: e.tandai }], 120000).then(function (h) {
+      ekMuat = false; if (!h || !h.ok) e.galat = (h && h.pesan) || 'Ekspor gagal.'; else e.hasil = h;
+      if (lapisEl && EK === e) lapis();
+    }).catch(function (x) { ekMuat = false; e.galat = (x && x.message) || 'Sinyal putus.'; if (lapisEl) lapis(); });
+  }
+  function isiEkspor() {
+    if (!EK) return ''; var k = EK.jenis === 'kimper', h = '';
+    h += '<div class="kbUp"><h3>' + (k ? '📋 Baris DATA KIMPER' : '🪪 Paket ID card') + '</h3><div class="kc">' + (k
+      ? 'Baris siap tempel ke tab DATA KIMPER (file xlsx di Drive). Kolom A–R; kolom rumus (UMUR, SISA WAKTU) dikosongkan → salin rumus dari baris di atasnya. App TIDAK menulis ke xlsx.'
+      : 'ZIP berisi karyawan.csv (ID, nama, jabatan) + foto ID card, disimpan di folder Drive privat. Unduh ke laptop lalu jalankan skrip <b>buat_idcard_karyawan_baru.py</b> di IDCardWHL → PNG + PDF cetak (biasa & MIRROR).') + '</div>'
+      + '<label class="kbCent"><input type="checkbox" data-e="semua"' + (EK.semua ? ' checked' : '') + '> ' + (k ? 'Semua staf yang punya data (bukan cuma karyawan baru yang belum diekspor)' : 'Semua staf berfoto (termasuk yang sudah pernah diekspor)') + '</label>'
+      + '<label class="kbCent"><input type="checkbox" data-e="tandai"' + (EK.tandai ? ' checked' : '') + '> Tandai ' + (k ? 'sudah diekspor ke Kimper' : 'sudah dicetak') + '</label>'
+      + '<button type="button" class="tUtama" data-l="jalanEkspor" style="width:100%;margin-top:12px"' + (ekMuat ? ' disabled' : '') + '>' + (ekMuat ? 'Menyiapkan…' : 'Buat sekarang') + '</button></div>';
+    if (EK.galat) h += '<div class="kbGalat">' + esc(EK.galat) + '</div>';
+    var H = EK.hasil;
+    if (H && H.jenis === 'kimper') h += '<div class="kbUp"><h3>' + H.jumlah + ' baris</h3>' + (H.jumlah ? '<textarea class="isian kbTsv" id="kbTsv" readonly>' + esc(H.tsv) + '</textarea><button type="button" class="kbBtn2" data-l="salin" style="width:100%;margin-top:8px">📋 Salin semua</button>' : '<div class="kc">Tidak ada karyawan baru yang belum diekspor.</div>') + '</div>';
+    if (H && H.jenis === 'idcard') h += '<div class="kbUp"><h3>' + H.jumlah + ' kartu siap</h3><div class="kc">' + esc(H.nama) + '<br>' + esc((H.ids || []).join(', ')) + '</div><button type="button" class="tUtama" data-l="bukaZip" style="width:100%;margin-top:10px">Buka di Drive (unduh ZIP)</button></div>';
+    return h;
+  }
+
+  /* ---------- app-tambah-driver-29nov: DRIVER BARU / UBAH DRIVER ----------
+   * Satu simpan -> DATA KARYAWAN + REGISTER ID + KARTU DRIVER (GASPOL / Input DO / uang jalan) + DATA KIMPER (antre ±1-15 mnt).
+   * Server: KaryawanDriverBaru.gs (pusatKbDriverOpsi / Unggah / Simpan / Sinkron / Info). Gagal sebagian = "BELUM SINKRON" + tombol Coba lagi. */
+  var ISIAN_DRV = ['nama', 'panggilan', 'nikKtp', 'tempatLahir', 'tglLahir', 'jk', 'agama', 'golDarah', 'kawin', 'alamat', 'hp', 'tglMasuk', 'noSim', 'golSim', 'simBerlaku', 'vendor', 'kop', 'kopBerlaku', 'catatan'];
+  function muatDriverOpsi() {
+    return panggil('pusatKbDriverOpsi', [], 40000).then(function (h) { if (h && h.ok) { DOPSI = h; if (lapisEl && (layar === 'daftar' || layar === 'form')) lapis(); } return DOPSI; }).catch(function () { return null; });
+  }
+  function muatDriverInfo(id) {
+    panggil('pusatKbDriverInfo', [id], 40000).then(function (h) { if (h && h.ok) { DINFO[id] = h; if (lapisEl && U && U.id === id && layar === 'detail') lapis(); } }).catch(function () { /* info saja */ });
+  }
+  function ringkasSinkron(t) {
+    t = String(t || ''); var b = t.split(' · '); if (/^MENYIMPAN/.test(t)) return 'Simpan terputus sebelum sinkron selesai.';
+    var r = b.slice(4).join(' · '); return r || b.slice(1, 4).join(' · ');
+  }
+  function htmlBelumSinkron() {
+    var L = (DOPSI && DOPSI.belumSinkron) || []; if (!L.length) return '';
+    return '<div class="kbKurang kbBelum"><b>⚠️ ' + L.length + ' driver BELUM SINKRON</b> ke GASPOL / register / Kimper. Data di Data karyawan aman; tekan Coba lagi.'
+      + L.map(function (p) { return '<div class="bs"><span>' + esc(p.nama) + ' · ' + esc(p.id) + '<small>' + esc(ringkasSinkron(p.sinkron)) + '</small></span><button type="button" class="kbBtn2" data-l="sinkronDriver:' + esc(p.id) + '">🔄 Coba lagi</button></div>'; }).join('') + '</div>';
+  }
+  function htmlDriverInfo() {
+    if (!U || U.jenis !== 'DRIVER' || !bolehDriver()) return '';
+    var I = DINFO[U.id]; if (!I) return '<div class="kbJml"><span class="putar"></span> Memeriksa sambungan GASPOL…</div>';
+    if (I.tanpaKartu && !I.perluSinkron) return '<div class="kbSink ok"><b>' + (I.vendor ? '✓ Driver vendor · tidak perlu kartu GASPOL' : 'Belum punya kartu GASPOL') + '</b><small>' + (I.vendor ? 'Data tersimpan di Data karyawan & DATA KIMPER. Kartu GASPOL & register tidak dipakai untuk driver vendor.' : 'Data tersimpan. Kartu dibuat lewat tombol Buatkan kartu driver.') + '</small></div>'; /* sinkron-tanpa-kartu-4des */
+    var ok = !I.perluSinkron;
+    return '<div class="kbSink ' + (ok ? 'ok' : 'blm') + '"><b>' + (ok ? '✓ Tersambung GASPOL' : '⚠️ BELUM SINKRON') + '</b> · kartu ' + esc(I.idKartu || '-') + (I.lambung ? ' · ' + esc(I.lambung) : '')
+      + '<small>' + esc(I.sinkron ? ringkasSinkron(I.sinkron) : I.milikApp ? '' : 'Driver dari GASPOL. Ubah di sini ikut memperbarui kartu GASPOL & DATA KIMPER.') + '</small>'
+      + (I.perluSinkron ? '<button type="button" class="tUtama" data-l="sinkronDriver:' + esc(U.id) + '">🔄 Coba sinkron lagi</button>' : '') + '</div>';
+  }
+  function bukaDriver(sub) {
+    var isi = { tglMasuk: (DOPSI && DOPSI.hariIni) || (OPSI && OPSI.hariIni) || '', vendor: 'PT.WHL' }, I = U ? DINFO[U.id] : null;
+    if (sub === 'ubah' && U) { ISIAN_DRV.forEach(function (k) { isi[k] = U.o[k] || ''; }); if (!isi.nama) isi.nama = U.namaSistem; isi.lambung = (I && I.lambung) || U.lambung || ''; if (I && I.panggilan && !isi.panggilan) isi.panggilan = I.panggilan; }
+    FORM = { mode: 'driver', sub: sub, id: sub === 'ubah' && U ? U.id : '', jenis: 'DRIVER', isi: isi, ai: {}, foto: {}, prev: {}, proses: {}, st: {}, mini: '', orangBeda: false, kirim: false, galat: '' };
+    if (sub === 'ubah' && U) ['ID', 'KTP', 'SIM'].forEach(function (j) { var s = fotoSrc(U.id, j); if (s) FORM.prev[j] = s; });
+    layar = 'form'; lapis(); if (!DOPSI) muatDriverOpsi();
+  }
+  function isiFormDriver() {
+    var baru = FORM.sub === 'baru', Sk = (DOPSI && DOPSI.saklar) || {}, mati = ['REGISTER', 'KARTU', 'KIMPER'].filter(function (t) { return Sk[t] === false; });
+    var h = '<div class="kbF">';
+    h += baru ? '<div class="kbIdBaru">ID driver dibuat <b>otomatis</b> saat Simpan' + (DOPSI ? ' (perkiraan <b>' + esc(DOPSI.idBerikut) + '</b> · kartu GASPOL <b>' + esc(DOPSI.kartuBerikut) + '</b>)' : '') + '. Langsung masuk Data karyawan, GASPOL (tablet, Input DO, uang jalan), REGISTER ID & DATA KIMPER.</div>'
+      : '<div class="kbIdBaru">Mengubah <b>' + esc(FORM.id) + '</b>' + (U && U.kartu ? ' · kartu ' + esc(U.kartu) : '') + '. Perubahan ikut ke GASPOL & DATA KIMPER (baris yang sama).</div>';
+    if (mati.length) h += '<div class="kbKurang">Sinkron ke <b>' + esc(mati.join(', ')) + '</b> sedang dimatikan: data tetap tersimpan, ditandai BELUM SINKRON.</div>';
+    h += kotakUnggah('KTP', '1. Foto KTP', 'Foto KTP lurus, terang. AI ' + (DOPSI && DOPSI.ai ? '(' + esc(DOPSI.ai) + ') ' : '') + 'mengisi NIK, nama, lahir, alamat. Cek lagi sebelum simpan.');
+    h += kotakUnggah('SIM', '2. Foto SIM <span class="wajib">*</span>', 'No SIM, golongan, dan masa berlaku terisi otomatis.');
+    h += kotakWajah();
+    h += '<div class="kbH2">Data driver (bisa dikoreksi)</div>';
+    h += inp('nama', 'Nama lengkap (sesuai KTP)', { wajib: true, max: 60 });
+    h += inp('panggilan', 'Nama panggilan / nama di DO', { max: 30 });
+    h += inp('nikKtp', 'NIK KTP (16 angka)', { wajib: baru, num: true, max: 16 });
+    h += '<div class="dua"><div>' + inp('tempatLahir', 'Tempat lahir', { max: 40 }) + '</div><div>' + inp('tglLahir', 'Tgl lahir', { wajib: baru, tipe: 'date' }) + '</div></div>';
+    h += '<div class="dua"><div>' + inp('jk', 'Jenis kelamin', { pilih: ['LAKI-LAKI', 'PEREMPUAN'] }) + '</div><div>' + inp('tglMasuk', 'Tgl masuk kerja', { wajib: baru, tipe: 'date' }) + '</div></div>';
+    h += '<div class="dua"><div>' + inp('noSim', 'No SIM', { wajib: baru, max: 20 }) + '</div><div>' + inp('golSim', 'Gol SIM', { pilih: ['B1', 'B1 UMUM', 'B2', 'B2 UMUM', 'A', 'C'] }) + '</div></div>';
+    h += inp('simBerlaku', 'SIM berlaku s/d', { wajib: baru, tipe: 'date' });
+    h += '<div class="dua"><div>' + inp('lambung', 'Lambung (kalau sudah ada)', { max: 20, list: 'kbdLambung' }) + '</div><div>' + inp('hp', 'No HP', { tipe: 'tel', num: true, max: 16 }) + '</div></div>';
+    h += '<datalist id="kbdLambung">' + ((DOPSI && DOPSI.lambung) || []).map(function (l) { return '<option value="' + esc(l) + '">'; }).join('') + '</datalist>';
+    h += '<div class="dua"><div>' + inp('kop', 'No KOP / Kimper (kalau ada)', { max: 40 }) + '</div><div>' + inp('vendor', 'Vendor', { max: 30 }) + '</div></div>';
+    if (FORM.isi.kop) h += inp('kopBerlaku', 'KOP berlaku s/d', { tipe: 'date' });
+    h += inp('alamat', 'Alamat (sesuai KTP)', { panjang: true });
+    h += inp('catatan', 'Catatan (boleh kosong)', { max: 200 });
+    if (FORM.namaSama) h += '<label class="kbCent"><input type="checkbox" id="kbOrangBeda"' + (FORM.orangBeda ? ' checked' : '') + '> Orang berbeda (nama sama / mirip driver lain)</label>';
+    if (FORM.galat) h += '<div class="kbGalat">' + esc(FORM.galat) + '</div>';
+    var sibuk = FORM.kirim || Object.keys(FORM.proses).some(function (k) { return FORM.proses[k]; });
+    h += '<div class="kbSimpan"><button type="button" class="tUtama kbDrvBaru" data-l="simpan"' + (sibuk ? ' disabled' : '') + ' style="width:100%;min-height:52px;margin:0">' + (FORM.kirim ? 'Menyimpan & sinkron…' : baru ? 'Simpan & buat ID driver' : 'Simpan & sinkron') + '</button></div></div>';
+    return h;
+  }
+  function simpanDriver() {
+    var form = FORM, isi = {}, baru = form.sub === 'baru', kurang = [];
+    ISIAN_DRV.forEach(function (k) { var v = String(form.isi[k] == null ? '' : form.isi[k]).trim(); isi[k] = /^(tglLahir|tglMasuk|simBerlaku|kopBerlaku|hp|nikKtp)$/.test(k) ? v : v.toUpperCase(); });
+    var lambung = String(form.isi.lambung || '').trim().toUpperCase();
+    if (isi.nama.length < 3) kurang.push('Nama lengkap');
+    if (baru) { [['nikKtp', 'NIK KTP'], ['tglLahir', 'Tgl lahir'], ['tglMasuk', 'Tgl masuk'], ['noSim', 'No SIM'], ['simBerlaku', 'SIM berlaku']].forEach(function (x) { if (!isi[x[0]]) kurang.push(x[1]); }); if (!form.foto.id) kurang.push('Foto wajah (ID card)'); }
+    if (isi.nikKtp && isi.nikKtp.replace(/\D/g, '').length !== 16) kurang.push('NIK KTP harus 16 angka');
+    if (kurang.length) { form.galat = 'Belum lengkap: ' + kurang.join(', ') + '.'; lapis(); return; }
+    form.kirim = true; form.galat = ''; lapis();
+    panggil('pusatKbDriverSimpan', [{ mode: form.sub, id: form.id || '', isi: isi, lambung: lambung, foto: form.foto, mini: form.mini, orangBeda: !!form.orangBeda }], 90000).then(function (h) {
+      form.kirim = false;
+      if (!h || !h.ok) { form.galat = (h && h.pesan) || 'Gagal simpan.'; if (h && h.namaSama) form.namaSama = true; if (h && h.login === false && CTX && CTX.sesiHabis) CTX.sesiHabis(); if (lapisEl && FORM === form) lapis(); return; }
+      if (R.bunyi) R.bunyi(h.perluSinkron ? 'gagal' : 'sukses'); roti(h.pesan);
+      Object.keys(FOTO).forEach(function (k) { if (k.indexOf(h.id + '|') === 0) delete FOTO[k]; }); delete DINFO[h.id];
+      if (window.WHL_SIDIK && form.foto && form.foto.id && form.prev && form.prev.ID) window.WHL_SIDIK.setelahSimpan(sesi(), h.id, form.prev.ID, form.foto.id, roti);
+      FORM = null; DOPSI = null; muatDriverOpsi(); muat(false);
+      if (baru && h.perluSinkron) { layar = 'daftar'; U = null; lapis(); } else bukaOrang(h.id);
+    }).catch(function (e) { form.kirim = false; form.galat = (e && e.message) || 'Sinyal putus. Cek daftar: kalau driver sudah muncul, jangan simpan dua kali.'; if (lapisEl && FORM === form) lapis(); });
+  }
+  function sinkronLagi(id) {
+    roti('Menyinkronkan ' + id + '…');
+    panggil('pusatKbDriverSinkron', [id], 90000).then(function (h) {
+      roti((h && h.pesan) || 'Sinkron gagal.'); delete DINFO[id]; DOPSI = null; muatDriverOpsi();
+      if (U && U.id === id) muatDriverInfo(id); else if (h && h.ok && !h.perluSinkron) muat(false);
+    }).catch(function (e) { roti((e && e.message) || 'Sinyal putus, coba lagi.'); });
+  }
+
+  /* ---------- karyawan-nonaktif-30nov: NONAKTIFKAN / AKTIFKAN LAGI ----------
+   * Server KaryawanNonaktif.gs: pusatKbNonaktif [token, {id, aksi, alasan, ket, tgl}] · pusatKbNonaktifSinkron [token, id]. Konfirmasi 2 langkah. */
+  var ALASAN_NON = [['RESIGN', 'Resign'], ['PHK', 'PHK'], ['PINDAH PERUSAHAAN', 'Pindah perusahaan'], ['MENINGGAL', 'Meninggal'], ['LAINNYA', 'Lainnya']];
+  var STATUS_REG = { RESIGN: 'RESIGN', PHK: 'PHK', 'PINDAH PERUSAHAAN': 'RESIGN', MENINGGAL: 'MENINGGAL', LAINNYA: 'NONAKTIF' };
+  function bolehNonaktif() { var X = API.Pusat; return boleh() && !!(X.punya && X.punya('pusatKbNonaktif')); }
+  function hariIniLokal() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function ringkasNon(t) { t = String(t || ''); if (/^MENYIMPAN/.test(t)) return 'Simpan terputus sebelum sinkron selesai.'; var b = t.split(' · '); return b.slice(5).join(' · ') || b.slice(1, 5).join(' · '); }
+  function htmlStatusNon() {
+    if (!D || !D.ringkas || D.ringkas.nonaktif == null) return '';
+    var Rg = D.ringkas, h = '<div class="kbSeg">' + [['AKTIF', 'Aktif ' + Rg.total], ['NONAKTIF', 'Nonaktif ' + Rg.nonaktif], ['SEMUA', 'Semua ' + (Rg.total + Rg.nonaktif)]].map(function (x) { return '<button type="button" data-l="status:' + x[0] + '" class="' + (F.status === x[0] ? 'on' : '') + '">' + esc(x[1]) + '</button>'; }).join('') + '</div>';
+    var L = (D.nonBelum || []); if (L.length && bolehNonaktif()) h += '<div class="kbKurang kbBelum"><b>⚠️ ' + L.length + ' nonaktif / aktif lagi BELUM SINKRON</b>' + L.map(function (p) { return '<div class="bs"><span>' + esc(p.nama) + ' · ' + esc(p.id) + '<small>' + esc(ringkasNon(p.sinkron)) + '</small></span><button type="button" class="kbBtn2" data-l="sinkronNon:' + esc(p.id) + '">🔄 Coba lagi</button></div>'; }).join('') + '</div>';
+    return h;
+  }
+  function htmlNonaktifInfo() {
+    if (!U) return ''; var h = '';
+    if (U.resign) h += '<div class="kbNonBan"><b>⛔ RESIGN</b> ' + (U.nonaktif && U.nonaktif.tgl ? 'sejak ' + esc(tglID(U.nonaktif.tgl)) : '(tanggal tidak tercatat)') + '<small>Tercatat di tab DATA KARYAWAN RESIGN (DATA KIMPER)' + (U.resign.vendor && U.resign.vendor !== 'PT.WHL' ? ' · vendor ' + esc(U.resign.vendor) : '') + '.' + (U.resign.bisaAktif ? ' Kalau kerja lagi: tekan Aktifkan lagi (ID sama).' : '') + '</small></div>'; /* driver-resign-app-4des */
+    else if (U.nonaktif) h += '<div class="kbNonBan"><b>⛔ NONAKTIF</b> sejak ' + esc(tglID(U.nonaktif.tgl) || '-') + '<small>' + esc(String(U.nonaktif.alasan || '').split(' · ').join(' · ')) + '. ID ' + esc(U.id) + ' tidak akan dipakai orang lain.' + (U.kartu ? ' Kartu GASPOL ' + esc(U.kartu) + ' ditutup.' : '') + '</small></div>';
+    var S = U.nonSinkron; if (S && S.perlu) h += '<div class="kbSink blm"><b>⚠️ BELUM SINKRON</b> ' + (U.nonaktif ? 'nonaktif' : 'aktif lagi') + '<small>' + esc(ringkasNon(S.teks)) + '</small>' + (bolehNonaktif() ? '<button type="button" class="tUtama" data-l="sinkronNon:' + esc(U.id) + '">🔄 Coba sinkron lagi</button>' : '') + '</div>';
+    return h;
+  }
+  function htmlTombolNon() {
+    if (!U || !bolehNonaktif()) return '';
+    return '<div class="kbH2">Status karyawan</div>' + (U.resign && !U.resign.bisaAktif ? '<div class="kbIdBaru">Staf / mekanik dari tab RESIGN: aktifkan lewat Tambah karyawan atau admin.</div>' : U.nonaktif ? '<button type="button" class="tUtama" data-l="aktifkan" style="width:100%;min-height:50px;margin:0">↩️ Aktifkan lagi (ID sama)</button>'
+      : '<button type="button" class="kbBtnMrh" data-l="nonaktifkan">⛔ Nonaktifkan ' + (U.jenis === 'DRIVER' ? 'driver' : 'karyawan') + '</button>');
+  }
+  function bukaNon(aksi) { if (!U) return; NON = { aksi: aksi, langkah: 1, alasan: '', ket: '', tgl: hariIniLokal(), kirim: false, galat: '' }; layar = 'nonaktif'; lapis(); }
+  function simpanIsianNon() { if (!NON || !lapisEl) return; var k = lapisEl.querySelector('#kbNonKet'), t = lapisEl.querySelector('#kbNonTgl'); if (k) NON.ket = String(k.value || '').trim().toUpperCase(); if (t) NON.tgl = t.value; }
+  function lanjutNon() {
+    if (!NON) return; simpanIsianNon(); var g = [];
+    if (NON.aksi === 'nonaktif') { if (!NON.alasan) g.push('pilih alasan'); if (NON.alasan === 'LAINNYA' && NON.ket.length < 3) g.push('isi keterangan'); if (!NON.tgl) g.push('isi tanggal keluar'); }
+    NON.galat = g.length ? 'Belum lengkap: ' + g.join(', ') + '.' : ''; if (!g.length) NON.langkah = 2; lapis();
+  }
+  function isiNonaktif() {
+    if (!NON || !U) return '';
+    var nm = U.o.nama || U.namaSistem, non = NON.aksi === 'nonaktif', h = '<div class="kbF">';
+    h += '<div class="kbAtas" style="margin-bottom:6px"><div class="pp" style="width:64px;height:64px;font-size:22px">' + (fotoSrc(U.id, 'ID') ? '<img src="' + fotoSrc(U.id, 'ID') + '" alt="">' : esc(inisial(nm))) + '</div><div style="min-width:0"><h1 style="font-size:18px">' + esc(nm) + '</h1><div class="sub">' + esc(U.id + (U.kartu ? ' · kartu ' + U.kartu : '') + ' · ' + U.jenis) + '</div></div></div>';
+    if (NON.langkah === 1) {
+      if (non) {
+        h += '<div class="kbIdBaru">Data & riwayat (DO, uang jalan, absen, kasbon) <b>tetap ada</b>. ID <b>' + esc(U.id) + '</b> tidak akan dipakai orang lain.</div>';
+        h += '<label>Alasan <span class="wajib">*</span></label><div class="kbAlasan">' + ALASAN_NON.map(function (a) { return '<button type="button" class="kbChip' + (NON.alasan === a[0] ? ' on' : '') + '" data-l="alasanNon:' + a[0] + '">' + esc(a[1]) + '</button>'; }).join('') + '</div>';
+        h += '<label for="kbNonKet">Keterangan' + (NON.alasan === 'LAINNYA' ? ' <span class="wajib">*</span>' : ' (boleh kosong)') + '</label><input class="isian kapital" id="kbNonKet" maxlength="200" value="' + esc(NON.ket) + '" autocomplete="off" autocapitalize="characters">';
+        h += '<label for="kbNonTgl">Tanggal keluar <span class="wajib">*</span></label><input class="isian" type="date" id="kbNonTgl" value="' + esc(NON.tgl) + '">';
+      } else {
+        h += '<div class="kbIdBaru">Aktif lagi dengan ID yang <b>SAMA</b> (' + esc(U.id) + ')' + (U.kartu ? ', kartu GASPOL ' + esc(U.kartu) + ' dibuka lagi' : '') + (U.resign ? '. Untuk driver bekas (tab RESIGN) yang kerja lagi.' + (U.kartu ? '' : ' Belum punya kartu GASPOL: sesudah aktif, buat lewat "Buatkan kartu driver".') : '. Pakai ini kalau salah nonaktif.') + '</div>'; /* driver-resign-app-4des */
+        h += '<label for="kbNonKet">Keterangan (boleh kosong)</label><input class="isian kapital" id="kbNonKet" maxlength="200" value="' + esc(NON.ket) + '" autocomplete="off" autocapitalize="characters">';
+      }
+      if (NON.galat) h += '<div class="kbGalat">' + esc(NON.galat) + '</div>';
+      h += '<div class="kbSimpan"><button type="button" class="' + (non ? 'kbBtnMrh' : 'tUtama') + '" data-l="nonLanjut" style="width:100%;min-height:52px;margin:0">Lanjut →</button></div>';
+    } else {
+      var al = (ALASAN_NON.filter(function (a) { return a[0] === NON.alasan; })[0] || ['', ''])[1];
+      h += '<div class="kbYakin"><b>' + (non ? 'Yakin menonaktifkan ' : 'Yakin mengaktifkan lagi ') + esc(nm) + '?</b>' + (non ? '<div>Alasan: <b>' + esc(al) + '</b>' + (NON.ket ? ' · ' + esc(NON.ket) : '') + ' · keluar <b>' + esc(tglID(NON.tgl)) + '</b></div>' : '') + '<ul>'
+        + (non ? ['Data karyawan: <b>NONAKTIF</b> (tetap bisa dilihat, abu-abu)', U.kartu ? 'Kartu GASPOL <b>' + esc(U.kartu) + '</b> ditutup: hilang dari tablet, Input DO & uang jalan' : '', 'REGISTER ID: <b>' + esc(STATUS_REG[NON.alasan] || 'NONAKTIF') + '</b>, ID ' + esc(U.id) + ' tidak dipakai lagi', 'Login App ditolak', 'DATA KIMPER: pindah ke tab RESIGN']
+          : ['Data karyawan: <b>AKTIF</b>', U.kartu ? 'Kartu GASPOL <b>' + esc(U.kartu) + '</b> dibuka lagi' : '', 'REGISTER ID: AKTIF lagi (ID sama)', 'Login App dibuka lagi (PIN lama)', 'DATA KIMPER: disalin ke daftar aktif, baris di tab RESIGN ditandai <b>AKTIF LAGI</b> (tidak dihapus)']).filter(String).map(function (x) { return '<li>' + x + '</li>'; }).join('') + '</ul></div>';
+      if (NON.galat) h += '<div class="kbGalat">' + esc(NON.galat) + '</div>';
+      h += '<div class="kbDua2"><button type="button" class="kbBtn2" data-l="nonBatal"' + (NON.kirim ? ' disabled' : '') + '>← Kembali</button><button type="button" class="' + (non ? 'kbBtnMrh' : 'tUtama') + '" data-l="nonYa"' + (NON.kirim ? ' disabled' : '') + ' style="margin:0;min-height:50px">' + (NON.kirim ? 'Menyimpan & sinkron…' : non ? 'Ya, nonaktifkan' : 'Ya, aktifkan lagi') + '</button></div>';
+    }
+    return h + '</div>';
+  }
+  function kirimNon() {
+    var n = NON, d = { id: U.id, aksi: n.aksi, alasan: n.alasan, ket: n.ket, tgl: n.tgl }; n.kirim = true; n.galat = ''; lapis();
+    panggil('pusatKbNonaktif', [d], 90000).then(function (h) {
+      n.kirim = false;
+      if (!h || !h.ok) { n.galat = (h && h.pesan) || 'Gagal.'; if (h && h.login === false && CTX && CTX.sesiHabis) CTX.sesiHabis(); if (lapisEl && NON === n) lapis(); return; }
+      if (R.bunyi) R.bunyi(h.perluSinkron ? 'gagal' : 'sukses'); roti(h.pesan);
+      NON = null; muat(false); bukaOrang(h.id);
+    }).catch(function (e) { n.kirim = false; n.galat = (e && e.message) || 'Sinyal putus. Cek dulu statusnya sebelum mengulang.'; if (lapisEl && NON === n) lapis(); });
+  }
+  function sinkronNon(id) {
+    roti('Menyinkronkan ' + id + '…');
+    panggil('pusatKbNonaktifSinkron', [id], 90000).then(function (h) { roti((h && h.pesan) || 'Sinkron gagal.'); muat(false); if (U && U.id === id && layar === 'detail') bukaOrang(id); })
+      .catch(function (e) { roti((e && e.message) || 'Sinyal putus, coba lagi.'); });
+  }
+
+  /* ---------- klik ---------- */
+  function klik(ev) {
+    var b = ev.target.closest('[data-l],[data-e]'); if (!b) return;
+    if (b.hasAttribute('data-e')) { if (EK) EK[b.getAttribute('data-e')] = !!b.checked; return; }
+    var a = b.getAttribute('data-l'), i = a.indexOf(':'), n = i < 0 ? a : a.slice(0, i), v = i < 0 ? '' : a.slice(i + 1);
+    if (n === 'kembali') { kembali(); return; }
+    if (n === 'tutupLihat') { if (ev.target === b || b.tagName === 'BUTTON') { LIHAT = null; lapis(); } return; }
+    if (n === 'segar') { muat(true); return; }
+    if (n === 'jenis') { F.jenis = v; lapis(); return; }
+    if (n === 'status') { F.status = v; lapis(); return; } /* karyawan-nonaktif-30nov */
+    if (n === 'nonaktifkan') { bukaNon('nonaktif'); return; }
+    if (n === 'aktifkan') { bukaNon('aktif'); return; }
+    if (n === 'alasanNon') { simpanIsianNon(); if (NON) NON.alasan = v; lapis(); return; }
+    if (n === 'nonLanjut') { lanjutNon(); return; }
+    if (n === 'nonBatal') { if (NON && !NON.kirim) NON.langkah = 1; lapis(); return; }
+    if (n === 'nonYa') { if (NON && !NON.kirim) kirimNon(); return; }
+    if (n === 'sinkronNon') { sinkronNon(v); return; }
+    if (n === 'lengkapi' && U && U.nonaktif) { roti('Karyawan NONAKTIF. Aktifkan lagi dulu kalau mau mengubah data.'); return; }
+    if (n === 'divisi') { F.divisi = v; lapis(); return; }
+    if (n === 'buatKartu') { var lb = document.getElementById('kvdLambung'), lbv = lb ? String(lb.value || '').toUpperCase().trim() : ''; b.disabled = true; b.textContent = 'Membuat kartu…'; /* kvd-cepat-3des */
+      panggil('pusatKbDriverSimpan', [{ mode: 'kartu', id: v, lambung: lbv, isi: {} }], 60000).then(function (h) { roti((h && h.pesan) || 'Gagal.'); if (h && h.ok) { layar = 'daftar'; U = null; muat(true); } else { b.disabled = false; b.textContent = '🪪 Buatkan kartu driver'; } }).catch(function (e) { roti((e && e.message) || 'Sinyal putus.'); b.disabled = false; b.textContent = '🪪 Buatkan kartu driver'; }); return; }
+    if (n === 'pt') { F.pt = v; lapis(); return; } if (n === 'vendorBaru') { F.vendorBaru = !F.vendorBaru; lapis(); return; } /* kimper-app-cek-3des */
+    if (n === 'kurang') { F.kurang = !F.kurang; lapis(); return; }
+    if (n === 'orang') { bukaOrang(v); return; }
+    if (n === 'baru') { bukaBaru(); return; }
+    if (n === 'driverBaru') { bukaDriver('baru'); return; } /* app-tambah-driver-29nov */
+    if (n === 'sinkronDriver') { sinkronLagi(v); return; }
+    if (n === 'lengkapi') { if (U && U.jenis === 'DRIVER' && bolehDriver()) bukaDriver('ubah'); else bukaLengkapi(); return; }
+    if (n === 'kartu') { layar = 'kartu'; lapis(); return; }
+    if (n === 'lihat') { var s = fotoSrc(U && U.id, v); if (s) { if (window.WHL_ZOOM) WHL_ZOOM.lupakan(); LIHAT = { src: s, judul: v === 'ID' ? 'Foto ID card' : v }; lapis(); } return; }
+    if (n === 'tutupAtur') { ATUR = null; lapis(); return; }
+    if (n === 'aturZoom') { if (!ATUR) return; if (v === '0') ATUR.at = WHL_IDCARD.aturAwal(ATUR.info); else WHL_IDCARD.zoom({ at: ATUR.at, sumber: sumberAtur() }, v === '+' ? 1.25 : 0.8); gambarAtur(); return; }
+    if (n === 'pakaiAtur') { pakaiAtur(); return; }
+    if (n === 'lihatKartu') { var kk = U && KARTU[U.id]; if (kk && kk[v]) { if (window.WHL_ZOOM) WHL_ZOOM.lupakan(); LIHAT = { src: kk[v], judul: 'ID card ' + v }; lapis(); } return; }
+    if (n === 'simpanKartu') { simpanKartu(v); return; }
+    if (n === 'simpan') { simpan(); return; }
+    if (n === 'cetakId') { if (window.WHL_IDCETAK) window.WHL_IDCETAK.buka(CTX); return; } /* app-cetak-idcard-27nov */
+    if (n === 'ekspor') { bukaEkspor(v); return; }
+    if (n === 'jalanEkspor') { jalankanEkspor(); return; }
+    if (n === 'bukaZip') { if (EK && EK.hasil && EK.hasil.url && CTX && CTX.bukaWeb) CTX.bukaWeb(EK.hasil.url); return; }
+    if (n === 'salin') { var t = lapisEl.querySelector('#kbTsv'); if (!t) return; var ok = function () { roti('Disalin. Tempel di sel A baris kosong DATA KIMPER.'); }; if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t.value).then(ok, function () { t.select(); document.execCommand('copy'); ok(); }); else { t.select(); document.execCommand('copy'); ok(); } return; }
+  }
+  /** Keluar / ganti akun: buang semua data pribadi dari memori. */
+  function lupakan() { if (window.WHL_IDCETAK) window.WHL_IDCETAK.lupakan(); /* app-cetak-idcard-27nov */ if (window.WHL_SIDIK) window.WHL_SIDIK.lupakan(); D = null; OPSI = null; DOPSI = null; DINFO = {}; /* app-tambah-driver-29nov */ NON = null; /* karyawan-nonaktif-30nov */ U = null; FORM = null; EK = null; FOTO = {}; LIHAT = null; ATUR = null; KARTU = {}; if (lapisEl) { try { lapisEl.remove(); } catch (e) { /* */ } lapisEl = null; } }
+
+  window.WHL_KARYAWAN = { boleh: boleh, buka: buka, kembali: kembali, lupakan: lupakan, ekspor: function () { return { L: D ? D.orang.filter(cocok) : [], F: F, S: sesi(), ctx: CTX }; } /* karyawan-ekspor-2des: daftar yang sedang tampil */, _uji: { sayaBoleh: sayaBoleh, cocok: cocok, F: F } };
+})();
