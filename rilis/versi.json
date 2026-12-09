@@ -1,0 +1,15 @@
+{
+ "versi": "1.0",
+ "versionCode": 1,
+ "minVersionCode": 1,
+ "wajib": false,
+ "webLive": false,
+ "catatan": [
+  "WHL multi-site 1.0: satu app untuk SITE SERVO dan SITE MUARA TARA - BAYUNG",
+  "Site yang tampil sesuai tempat akun terdaftar; Ganti site di Beranda; Mode Kios GASPOL untuk tablet pos"
+ ],
+ "apk": "WHL-Site-v1.0.apk",
+ "ukuran": 9544829,
+ "sha256": "c0364c18179d5e110f96c6d153fc8aa8980f5cd3f66eee287f61e00fe55bf117",
+ "dibuat": "2026-12-09 16:34"
+}
