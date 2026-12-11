@@ -57,6 +57,7 @@
     var tg = tanggal(t, kon.hariIni);
     var jam = [], rj = /(?:^|[^0-9:])([01]\d|2[0-3])\s*:\s*([0-5][0-9OI])(?:\s*:\s*[0-5]\d)?(?![0-9])/g; /* jam tiket selalu 2 angka; '1:30' (detik terpotong) ditolak */
     while ((m = rj.exec(t))) jam.push(('0' + m[1]).slice(-2) + ':' + angka(m[2]));
+    if (!jam.length) { var rj1 = /(?:^|[^0-9:])([1-9])\s*[:;]\s*([0-5]\d)\s*[:;°'\-]\s*[0-5][0-9C](?![0-9])/g; while ((m = rj1.exec(t))) jam.push('0' + m[1] + ':' + m[2]); } /* scan-do-bayung-11des */ /* jam ISP 9:41:20 (1 angka + detik) */
     /* lambung: token 4 angka (huruf mirip angka dibetulkan) yang ada di DATA UNIT; kalau 1 angka beda -> ragu */
     var unit = (kon.unit || []).map(function (u) { return String(u.lambung || '').replace(/\D/g, ''); }).filter(String);
     var tok = t.split(/[^A-Z0-9±?]+/).filter(function (x) { return x.length === 4; }).map(angka);
@@ -65,7 +66,7 @@
     if (!lb) tok.some(function (x) { var c = unit.filter(function (u) { return lev(u, x) === 1; }); if (c.length === 1 && /^\d?[0-9±?]{3}$/.test(x)) { lb = c[0]; lbRagu = true; return true; } return false; });
     if (lb) taruh('lambung', lb, lbRagu);
     if (jenis === 'SBL') {
-      m = t.match(/S\s*[B8]\s*[LI1|]?\s*[-\/|\\]*\s*([0-9OIL]{7})(?!\d)/);
+      m = t.match(/(?:S|\$|§|5|S5|S\$)\s*[B8]\s*[LI1|]?\s*[-\/|\\]*\s*([0-9OIL]{7})(?!\d)/); /* scan-do-bayung-11des */
       if (m) taruh('sbl', 'SBL/' + angka(m[1]));
       if (tg.length) taruh('tanggal', tg[0].v, tg[0].tahunDitebak);
       if (jam.length) taruh('jam', jam[0]);
@@ -77,7 +78,8 @@
       if (br) taruh('bruto', br); if (ta) taruh('tara', ta); if (ne) taruh('netto', ne);
       if (/WHL\s*-?\s*P\s*S/.test(t)) taruh('subcon', 'WHL-PSU');
     } else if (jenis === 'ISP') {
-      m = t.match(/[I1L|]\s*[S5]\s*P\s*[-–]?\s*([0-9OIL]{6})(?!\d)/) || t.match(/[I1L|]\s*[S5]\s*P?\s*[-–]\s*([0-9OIL]{5,6})/) || t.match(/\b[1I][9S5]\s*[-–]\s*([0-9OIL]{5,6})/);
+      m = t.match(/[I1L|\[]\s*[S5]\s*P\s*[-–]?\s*([0-9OILCQ]{6})(?![0-9C])/) || t.match(/[I1L|\[]\s*[S5]\s*P?\s*[-–]\s*([0-9OILCQ]{5,6})/) || t.match(/\b[1I][9S5]\s*[-–]\s*([0-9OILCQ]{5,6})/); /* scan-do-bayung-11des */
+      if (m) m[1] = m[1].replace(/[CQ]/g, '0');
       if (m) { var n = angka(m[1]); taruh('isp', 'ISP-' + (n.length === 6 ? n : n + '?'), n.length !== 6); }
       if (tg.length) taruh('tglIsp', tg[0].v, tg[0].tahunDitebak);
       if (jam.length) taruh('jamIsp', jam[0]);
